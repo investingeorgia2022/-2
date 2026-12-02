@@ -1583,19 +1583,31 @@ html.dark .tur-daf-sheet {
   }
 }
 
-/* Scoped crystal inputs & range scrubber for selector modal and audio sync panel */
+/* Scoped crystal inputs & range scrubber for selector modal, audio sync panel, Shas search, and crystal dropdowns */
+:is([data-crystal-selector="true"], [data-crystal-audio-panel="true"], [data-crystal-shas-search="true"], [data-searchable-select-portal="true"][data-crystal-variant="true"]) input[data-crystal-input="true"] {
+  background: transparent !important;
+  color: #0F294A !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
 :is([data-crystal-selector="true"], [data-crystal-audio-panel="true"]) input[data-crystal-input="true"] {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(226, 239, 252, 0.72) 100%) !important;
-  color: #0F294A !important;
   border: 1px solid rgba(217, 158, 58, 0.55) !important;
-  box-shadow: inset 0 1px 2px rgba(15, 41, 74, 0.14);
+  box-shadow: inset 0 1px 2px rgba(15, 41, 74, 0.14) !important;
+}
+.dark :is([data-crystal-selector="true"], [data-crystal-audio-panel="true"], [data-crystal-shas-search="true"], [data-searchable-select-portal="true"][data-crystal-variant="true"]) input[data-crystal-input="true"],
+:is([data-crystal-selector="true"], [data-crystal-audio-panel="true"], [data-crystal-shas-search="true"], [data-searchable-select-portal="true"][data-crystal-variant="true"])[data-crystal-dark="true"] input[data-crystal-input="true"] {
+  background: transparent !important;
+  color: #F1F5F9 !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 .dark :is([data-crystal-selector="true"], [data-crystal-audio-panel="true"]) input[data-crystal-input="true"],
 :is([data-crystal-selector="true"], [data-crystal-audio-panel="true"])[data-crystal-dark="true"] input[data-crystal-input="true"] {
   background: linear-gradient(180deg, rgba(12, 28, 54, 0.9) 0%, rgba(7, 18, 36, 0.94) 100%) !important;
   color: #FDE68A !important;
   border: 1px solid rgba(251, 191, 36, 0.45) !important;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55) !important;
 }
 
 :is([data-crystal-selector="true"], [data-crystal-audio-panel="true"]) input[type="range"][data-crystal-range="true"] {

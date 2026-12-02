@@ -97,6 +97,8 @@ import {
 } from './WorldClassModulesPart5';
 import { PoskimHalachaMasterGrid } from './PoskimHalachaMasterGrid';
 import { DailyBlessingsView } from './DailyBlessingsView';
+import { ShasSearchWorkspace } from './ShasSearchWorkspace';
+import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch';
 
 interface SmartStudyPanelsProps {
   dafData: DafPageData;
@@ -110,11 +112,13 @@ interface SmartStudyPanelsProps {
   completedDapim: string[];
   onToggleDafComplete: (dafKey: string) => void;
   onNavigateToDaf?: (tractateId: string, dafId: string) => void;
+  onNavigateFromShas?: (item: ShasSearchResultItem, options?: ShasJumpOptions) => void;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
 }
 
 type PanelTab =
+  | 'shas-search'
   | 'halacha-bridge'
   | 'audio-shiur'
   | 'parallel-sugyot'
@@ -163,6 +167,7 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   completedDapim,
   onToggleDafComplete,
   onNavigateToDaf,
+  onNavigateFromShas,
   isCollapsed = false,
   onToggleCollapse,
 }) => {
@@ -347,6 +352,11 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
           wrapLabels
           options={
             [
+              {
+                value: 'shas-search',
+                badgeHe: '0 · חיפוש בכל הש״ס',
+                label: '0. მთელ შასში ძიება — მიშნა, გემარა, რაში, თოსაფოთი (37 ტრაქტატი · 2,711 დაფი)',
+              },
               {
                 value: 'halacha-bridge',
                 badgeHe: '1 · גמרא להלכה',
@@ -601,6 +611,24 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
               size="sm"
             />
           </div>
+        )}
+
+        {activeTab === 'shas-search' && (
+          <ShasSearchWorkspace
+            currentDafData={dafData}
+            isDark={isDark}
+            onJumpToResult={(item, options) => {
+              if (onNavigateFromShas) {
+                onNavigateFromShas(item, options);
+              } else {
+                window.dispatchEvent(
+                  new CustomEvent('talmud-shas-navigate-request', {
+                    detail: { item, options },
+                  })
+                );
+              }
+            }}
+          />
         )}
 
         {activeTab === 'halacha-bridge' && (

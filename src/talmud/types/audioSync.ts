@@ -70,6 +70,7 @@ export interface AudioSyncSegment {
   startMs: number;
   endMs: number;
   textHe: string;
+  topicKa?: string | undefined;
   normalizedTextHe?: string | undefined;
   confidence: number;
   reviewStatus: AudioSyncReviewStatus;
@@ -95,6 +96,8 @@ export interface AudioSyncMap {
   version: number;
   tractateId: string;
   dafId: string;
+  prevDafId?: string | undefined;
+  coveredDafIds?: string[] | undefined;
   source?: AudioSyncSourceMetadata | undefined;
   segments: AudioSyncSegment[];
   createdAt?: string | undefined;

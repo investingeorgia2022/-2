@@ -194,6 +194,11 @@ interface ClassicTalmudDafProps {
   enableGemaraBoldToggle?: boolean;
   enableRashiFocusMode?: boolean;
   enableCommentaryJumpSpotlight?: boolean;
+  enableDhInteractionDimming?: boolean;
+  onLoadAdjacentDafContext?: (
+    targetDafId: string
+  ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
+  onNavigateToAudioSyncDaf?: (targetDafId: string) => void;
 }
 
 const DAF_LAYOUT_OPTIONS: SelectOption[] = [
@@ -328,6 +333,9 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   enableGemaraBoldToggle = false,
   enableRashiFocusMode = false,
   enableCommentaryJumpSpotlight = false,
+  enableDhInteractionDimming = false,
+  onLoadAdjacentDafContext,
+  onNavigateToAudioSyncDaf,
 }) => {
   const isSiddurDaf = String(dafData.tractateId || '').startsWith('Siddur_');
   const [dafLayoutMode, setDafLayoutMode] = useState<DafLayoutMode>('vilna-classic');
@@ -634,6 +642,11 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   );
   const [audioSyncAutoScroll, setAudioSyncAutoScroll] = useState(true);
   const audioSyncSeekHandlerRef = useRef<((hotspotId: string) => boolean) | null>(null);
+
+  useEffect(() => {
+    setAudioSyncHotspots([]);
+    setAudioSyncHighlightIds(new Set());
+  }, [dafData.tractateId, dafData.dafId]);
 
   const handleAudioSyncActiveChange = useCallback((ids: ReadonlySet<string>) => {
     setAudioSyncHighlightIds(ids);
@@ -1760,6 +1773,97 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
       window.removeEventListener('talmud-jump-to-sentence', handleJumpEvent);
     };
   }, [performTargetScroll]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onShasCommentaryFocus = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          tractateId?: string;
+          dafId?: string;
+          section?: 'mishnah' | 'gemara' | 'rashi' | 'tosafot';
+          phrase?: string;
+          focusCommentary?: boolean;
+        }>
+      ).detail;
+      if (!detail) return;
+      if (detail.tractateId !== dafData.tractateId || detail.dafId !== dafData.dafId) return;
+
+      const phrasePlain = normalizeHebrewWord(detail.phrase || '');
+      const tokens = (detail.phrase || '')
+        .replace(/[\u0591-\u05C7]/g, '')
+        .split(/\s+/)
+        .map((w) => normalizeHebrewWord(w))
+        .filter((w) => w.length >= 2);
+
+      const pool =
+        detail.section === 'rashi'
+          ? effectiveRashi
+          : detail.section === 'tosafot'
+            ? effectiveTosafot
+            : detail.section === 'mishnah'
+              ? effectiveMishnah
+              : effectiveGemara;
+
+      const findBestMatch = (list: typeof pool) => {
+        if (!list.length) return undefined;
+        if (phrasePlain.length >= 2) {
+          const exact = list.find((s) =>
+            normalizeHebrewWord(`${s.dibburHamatchil || ''} ${s.hebrewText || s.hebrew || ''}`).includes(
+              phrasePlain
+            )
+          );
+          if (exact) return exact;
+        }
+        if (tokens.length > 0) {
+          let best: (typeof pool)[number] | undefined;
+          let bestHits = 0;
+          for (const s of list) {
+            const hay = normalizeHebrewWord(
+              `${s.dibburHamatchil || ''} ${s.hebrewText || s.hebrew || ''}`
+            );
+            const hits = tokens.filter((tok) => hay.includes(tok)).length;
+            if (hits > bestHits) {
+              bestHits = hits;
+              best = s;
+            }
+          }
+          if (best && bestHits >= Math.min(2, tokens.length)) return best;
+        }
+        return list[0];
+      };
+
+      const matched = findBestMatch(pool);
+      if (detail.section === 'rashi' && detail.focusCommentary) {
+        setDafLayoutMode('rashi-focus');
+        setDeepLinkedSectionId('daf-section-rashi');
+      } else if (detail.section === 'tosafot') {
+        setDafLayoutMode('vilna-classic');
+        setDeepLinkedSectionId('daf-section-tosafot');
+      } else if (detail.section === 'rashi') {
+        setDeepLinkedSectionId('daf-section-rashi');
+      }
+
+      if (matched) {
+        setDeepLinkedSentenceId(matched.id);
+      }
+      if (detail.phrase) {
+        setDeepLinkedSnippet(detail.phrase);
+      }
+    };
+
+    window.addEventListener('talmud-shas-commentary-focus', onShasCommentaryFocus);
+    return () => {
+      window.removeEventListener('talmud-shas-commentary-focus', onShasCommentaryFocus);
+    };
+  }, [
+    dafData.tractateId,
+    dafData.dafId,
+    effectiveMishnah,
+    effectiveGemara,
+    effectiveRashi,
+    effectiveTosafot,
+  ]);
 
   const handleTriggerTosafotDeepLink = useCallback(
     (
@@ -4113,6 +4217,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             gemaraBoldActive={gemaraBoldActive}
             enableRashiFocusMode={enableRashiFocusMode}
             enableCommentaryJumpSpotlight={enableCommentaryJumpSpotlight}
+            enableDhInteractionDimming={enableDhInteractionDimming}
             focusedRashiSegmentId={focusedRashiSegment?.segmentId ?? null}
             onChangeFocusedRashiSegment={setFocusedRashiSegment}
             audioSyncHighlightHotspotIds={audioSyncHighlightIds}
@@ -4131,6 +4236,8 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           hotspots={audioSyncHotspots}
           dafExcerptHe={audioSyncDafExcerptHe}
           dafReferenceKa={audioSyncDafReferenceKa}
+          onLoadDafContext={onLoadAdjacentDafContext}
+          onNavigateToDaf={onNavigateToAudioSyncDaf}
           onClose={() => setAudioSyncOpen(false)}
           onActiveHighlightChange={handleAudioSyncActiveChange}
           onAutoScrollChange={setAudioSyncAutoScroll}

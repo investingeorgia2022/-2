@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, Check, Loader2, Eye, EyeOff } from 'lucide-react';
 import { GEMINI_MODEL_CHOICES, loadGeminiSettings, saveGeminiSettings, DEFAULT_GEMINI } from '../utils/geminiSettings';
+import { SearchableSelect } from './SearchableSelect';
 
 export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark }) => {
   const [s, setS] = useState(DEFAULT_GEMINI);
@@ -23,6 +24,10 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
   };
 
   const field = `w-full h-9 px-3 rounded-xl border text-xs font-semibold ${isDark ? 'bg-black/30 border-white/15 text-amber-50' : 'bg-white border-stone-300 text-stone-900'}`;
+  const modelOptions = [
+    { value: 'auto', label: 'ჭკვიანი ავტო-განაწილება (რეკომენდებული)', badgeHe: 'AUTO' },
+    ...GEMINI_MODEL_CHOICES.map((m) => ({ value: m.id, label: m.label })),
+  ];
 
   return (
     <div className={`p-4 rounded-2xl border space-y-3 w-full ${isDark ? 'bg-white/5 border-white/10' : 'bg-white/70 border-stone-200'}`}>
@@ -32,11 +37,21 @@ export const GeminiSettingsSection: React.FC<{ isDark: boolean }> = ({ isDark })
         <input type={show ? 'text' : 'password'} value={s.apiKey} placeholder="AIza..." autoComplete="off" onChange={(e) => update({ apiKey: e.target.value })} className={field} />
         <button type="button" onClick={() => setShow((v) => !v)} className="px-2 rounded-xl border border-stone-300/50" aria-label="ჩვენება">{show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
       </div>
-      <label className="block text-[11px] font-bold">მოდელის არჩევა</label>
-      <select value={s.mode === 'auto' ? 'auto' : s.fixedModel} onChange={(e) => e.target.value === 'auto' ? update({ mode: 'auto' }) : update({ mode: 'fixed', fixedModel: e.target.value })} className={field}>
-        <option value="auto">🤖 ჭკვიანი ავტო-განაწილება (რეკომენდებული)</option>
-        {GEMINI_MODEL_CHOICES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select>
+      <SearchableSelect
+        label="მოდელის არჩევა"
+        ariaLabel="მოდელის არჩევა"
+        variant="crystal"
+        compact
+        isDark={isDark}
+        options={modelOptions}
+        value={s.mode === 'auto' ? 'auto' : s.fixedModel}
+        onChange={(nextVal) =>
+          nextVal === 'auto'
+            ? update({ mode: 'auto' })
+            : update({ mode: 'fixed', fixedModel: nextVal })
+        }
+        searchPlaceholder="მოდელის ძიება..."
+      />
       {s.mode === 'auto' && (
         <p className="text-[10.5px] opacity-70 leading-snug">სიტყვის განმარტება → Flash-Lite · ასისტენტი/თარგმანი → Flash · წყაროები → Pro · ჰალახა/მიშნა → კომპლექსური მოდელი. შეფერხებისას ავტომატურად Flash-ზე გადადის.</p>
       )}

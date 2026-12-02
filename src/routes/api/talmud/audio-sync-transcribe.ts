@@ -355,6 +355,7 @@ export interface TimedTranscriptSegment {
   endMs: number;
   textHe: string;
   topicKa?: string | undefined;
+  dafId?: string | undefined;
 }
 
 /**
@@ -389,7 +390,13 @@ export function parseStructuredAiSegments(
 
   if (rawItems.length === 0) return [];
 
-  const collected: Array<{ startMs: number; endMs: number; textHe: string; topicKa?: string }> = [];
+  const collected: Array<{
+    startMs: number;
+    endMs: number;
+    textHe: string;
+    topicKa?: string;
+    dafId?: string;
+  }> = [];
   for (const item of rawItems) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const obj = item as Record<string, unknown>;
@@ -413,7 +420,17 @@ export function parseStructuredAiSegments(
       typeof obj["topicKa"] === "string" && obj["topicKa"].trim().length > 0
         ? obj["topicKa"].trim().slice(0, 140)
         : undefined;
-    collected.push({ startMs, endMs: rawEndMs, textHe, ...(topicKa ? { topicKa } : {}) });
+    const rawDafId =
+      typeof obj["dafId"] === "string" && /^\d+[ab]$/i.test(obj["dafId"].trim())
+        ? obj["dafId"].trim().toLowerCase()
+        : undefined;
+    collected.push({
+      startMs,
+      endMs: rawEndMs,
+      textHe,
+      ...(topicKa ? { topicKa } : {}),
+      ...(rawDafId ? { dafId: rawDafId } : {}),
+    });
   }
 
   if (collected.length === 0) return [];
@@ -451,6 +468,7 @@ export function parseStructuredAiSegments(
       endMs,
       textHe: cur.textHe,
       ...(cur.topicKa ? { topicKa: cur.topicKa } : {}),
+      ...(cur.dafId ? { dafId: cur.dafId } : {}),
     });
   }
   return out;
@@ -609,6 +627,15 @@ export async function handleAudioSyncTranscribeRequest(request: Request): Promis
     typeof body["dafExcerptHe"] === "string" ? body["dafExcerptHe"].slice(0, 10_000) : "";
   const dafReferenceKa =
     typeof body["dafReferenceKa"] === "string" ? body["dafReferenceKa"].slice(0, 12_000) : "";
+  const prevDafId =
+    typeof body["prevDafId"] === "string" ? body["prevDafId"].trim().slice(0, 20) : "";
+  const prevDafExcerptHe =
+    typeof body["prevDafExcerptHe"] === "string" ? body["prevDafExcerptHe"].slice(0, 10_000) : "";
+  const prevDafReferenceKa =
+    typeof body["prevDafReferenceKa"] === "string"
+      ? body["prevDafReferenceKa"].slice(0, 12_000)
+      : "";
+  const hasPrevDafContext = Boolean(prevDafId && prevDafExcerptHe);
   const durationMs =
     typeof body["durationMs"] === "number" && Number.isFinite(body["durationMs"])
       ? body["durationMs"]
@@ -625,13 +652,19 @@ export async function handleAudioSyncTranscribeRequest(request: Request): Promis
         : "";
 
     const contextSections = [
-      tractateId && dafId ? `Tractate: ${tractateId}, Daf: ${dafId}.` : "",
+      tractateId && dafId ? `Tractate: ${tractateId}, Current Daf: ${dafId}${hasPrevDafContext ? `, Previous Amud: ${prevDafId}` : ""}.` : "",
       durationHint,
+      hasPrevDafContext
+        ? `Previous Amud (${prevDafId}) MAIN TEXT ONLY (if the lecture begins on ${prevDafId} before continuing onto ${dafId}, copy matching phrases verbatim from here and set "dafId": "${prevDafId}"):\n${prevDafExcerptHe}`
+        : "",
+      hasPrevDafContext && prevDafReferenceKa
+        ? `Previous Amud (${prevDafId}) Bilingual Reference:\n${prevDafReferenceKa}`
+        : "",
       dafExcerptHe
-        ? `Printed Vilna Daf MAIN TEXT ONLY (Mishnah & Gemara in reading order — copy "textHe" phrases verbatim from here):\n${dafExcerptHe}`
+        ? `Current Daf (${dafId || "target"}) MAIN TEXT ONLY (Mishnah & Gemara in reading order — copy "textHe" phrases verbatim from here${hasPrevDafContext ? ` and set "dafId": "${dafId}"` : ""}):\n${dafExcerptHe}`
         : "",
       dafReferenceKa
-        ? `Bilingual Georgian Reference (use this to understand when the lecturer explains a Mishnah/Gemara clause in Georgian without reading every Hebrew word):\n${dafReferenceKa}`
+        ? `Current Daf Bilingual Georgian Reference (use this to understand when the lecturer explains a Mishnah/Gemara clause in Georgian without reading every Hebrew word):\n${dafReferenceKa}`
         : "",
     ]
       .filter(Boolean)
@@ -644,7 +677,11 @@ export async function handleAudioSyncTranscribeRequest(request: Request): Promis
       "2. Break the lecture into chronological, non-overlapping time intervals ([startMs, endMs]) whenever the speaker advances to a new Mishnah/Gemara clause or quote.\n" +
       "3. For EVERY interval — both when reading Hebrew/Aramaic aloud AND while translating/explaining it in Georgian — copy the exact matching Hebrew/Aramaic phrase (3 to 12 consecutive words, plain Hebrew letters without nikud, NO Georgian words and NO bracketed reference numbers like [1] or (א)) verbatim from the provided Mishnah & Gemara main text into `textHe`.\n" +
       "4. Keep the intervals continuous (minimal or zero gaps) so the highlighted spot stays on the right Gemara/Mishnah phrase throughout Georgian explanations.\n" +
-      "5. Provide a concise 3–8 word Georgian topic summary (`topicKa`) describing what the lecturer is currently discussing in that interval.\n\n" +
+      "5. Provide a concise 3–8 word Georgian topic summary (`topicKa`) describing what the lecturer is currently discussing in that interval.\n" +
+      (hasPrevDafContext
+        ? `6. IMPORTANT MULTI-AMUD RULE: Many lectures labeled for ${dafId} start on the end of ${prevDafId} and continue onto ${dafId}. Whenever a passage comes from ${prevDafId}, set \`dafId\` to "${prevDafId}" and copy \`textHe\` verbatim from ${prevDafId}; when it moves onto ${dafId}, set \`dafId\` to "${dafId}" and copy \`textHe\` from ${dafId}.\n`
+        : "") +
+      "\n" +
       contextSections;
 
     const rawBytesEstimate = Math.floor((audioBase64.length * 3) / 4);
@@ -705,8 +742,18 @@ export async function handleAudioSyncTranscribeRequest(request: Request): Promis
                 description:
                   "Short 3-8 word Georgian summary of what the lecturer is explaining.",
               },
+              ...(hasPrevDafContext
+                ? {
+                    dafId: {
+                      type: Type.STRING,
+                      description: `The exact amud/daf ID ("${prevDafId}" or "${dafId}") where this verbatim phrase appears.`,
+                    },
+                  }
+                : {}),
             },
-            required: ["startMs", "endMs", "textHe"],
+            required: hasPrevDafContext
+              ? ["startMs", "endMs", "textHe", "dafId"]
+              : ["startMs", "endMs", "textHe"],
           },
         },
       },

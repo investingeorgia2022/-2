@@ -117,6 +117,8 @@ function matchInternalMatres(a: string, b: string): boolean {
   let i = 0;
   let j = 0;
   let matched = 0;
+  let skippedA = false;
+  let skippedB = false;
   let gapSide: 'none' | 'a' | 'b' = 'none';
 
   while (i < a.length && j < b.length) {
@@ -129,24 +131,45 @@ function matchInternalMatres(a: string, b: string): boolean {
     }
     if ((gapSide === 'none' || gapSide === 'a') && isInternalMater(a, i)) {
       gapSide = 'a';
+      skippedA = true;
       i++;
       continue;
     }
     if ((gapSide === 'none' || gapSide === 'b') && isInternalMater(b, j)) {
       gapSide = 'b';
+      skippedB = true;
       j++;
       continue;
     }
     return false;
   }
 
-  while (i < a.length && isInternalMater(a, i)) i++;
-  while (j < b.length && isInternalMater(b, j)) j++;
-  return i === a.length && j === b.length && matched >= 3;
+  while (i < a.length && isInternalMater(a, i)) {
+    skippedA = true;
+    i++;
+  }
+  while (j < b.length && isInternalMater(b, j)) {
+    skippedB = true;
+    j++;
+  }
+  const minMatched = skippedA && skippedB ? 4 : 3;
+  return i === a.length && j === b.length && matched >= minMatched;
 }
 
-/** Do two single words match, ignoring nikud, final letters, up to two prefixes, and optional internal י/ו? */
-export function wordsMatch(a: string, b: string): boolean {
+/** Unambiguous Talmudic spelling/dialect variants (e.g. אימתי / אמתי ↔ מתי). */
+const TALMUDIC_VARIANT_CANON = new Map<string, string>([
+  ['אימתי', 'מתי'],
+  ['אמתי', 'מתי'],
+  ['מתי', 'מתי'],
+]);
+
+function isTalmudicVariant(a: string, b: string): boolean {
+  const ca = TALMUDIC_VARIANT_CANON.get(a);
+  return Boolean(ca && ca === TALMUDIC_VARIANT_CANON.get(b));
+}
+
+/** Exact single-word comparison without prefix stripping (used for strict duplicate detection). */
+function wordsMatchStrict(a: string, b: string): boolean {
   const pa = plainWord(a);
   const pb = plainWord(b);
   if (!pa || !pb) return false;
@@ -157,11 +180,42 @@ export function wordsMatch(a: string, b: string): boolean {
   // Hebrew plural -ים and Aramaic plural -ין are the same word (טובלים / טובלין).
   const plur = (w: string) => (w.length >= 4 && /י[מנ]$/.test(w) ? w.slice(0, -1) : w);
   if (plur(pa) === plur(pb) && plur(pa) !== pa) return true;
+  return pa.length >= 3 && pb.length >= 3 && matchInternalMatres(pa, pb);
+}
+
+/** Do two single words match, ignoring nikud, final letters, one-sided prefixes, optional internal י/ו, and curated variants? */
+export function wordsMatch(a: string, b: string): boolean {
+  const pa = plainWord(a);
+  const pb = plainWord(b);
+  if (!pa || !pb) return false;
+  if (pa === pb) return true;
+  // Leading conjunction ו- on one side of a 2+ letter word (והא ↔ הא, ולא ↔ לא, וכי ↔ כי, ורב ↔ רב).
+  // Restricted strictly to 'ו' so other prefixes never merge unrelated 2-letter stems (דבר ≠ בר, שבת ≠ בת).
+  if (pa.length >= 3 && pb.length >= 2 && pa.length === pb.length + 1 && pa[0] === 'ו' && pa.slice(1) === pb) return true;
+  if (pb.length >= 3 && pa.length >= 2 && pb.length === pa.length + 1 && pb[0] === 'ו' && pb.slice(1) === pa) return true;
+  // ר' = רבי, דר' = דרבי: a geresh-shortened word matches the full word it begins.
+  if (isTruncated(a) && !isTruncated(b) && !isAbbreviation(b) && pb.length > pa.length && pb.startsWith(pa)) return true;
+  if (isTruncated(b) && !isTruncated(a) && !isAbbreviation(a) && pa.length > pb.length && pa.startsWith(pb)) return true;
+  // Hebrew plural -ים and Aramaic plural -ין are the same word (טובלים / טובלין).
+  const plur = (w: string) => (w.length >= 4 && /י[מנ]$/.test(w) ? w.slice(0, -1) : w);
+  if (plur(pa) === plur(pb) && plur(pa) !== pa) return true;
+  if (isTalmudicVariant(pa, pb)) return true;
+  if (pa.length >= 4 && pb.length >= 4 && pa[0] === pb[0] && PREFIXES.includes(pa[0]) && isTalmudicVariant(pa.slice(1), pb.slice(1))) {
+    return true;
+  }
+  // One-sided prefix stripping only: preserves proclitic drops/additions (ומאימתי ↔ מאימתי,
+  // למיטרא ↔ מטרא, הראשון ↔ ראשון) while preventing cross-prefix verbal collisions (מזכיר ≠ להזכיר).
   const va = stripPrefixes(pa);
   const vb = stripPrefixes(pb);
-  // Words of two letters or more never match by substituting letters (ודומו ≠ ואומר).
-  if (va.some((x) => x.length >= 3 && vb.includes(x))) return true;
-  return va.some((x) => x.length >= 3 && vb.some((y) => y.length >= 3 && matchInternalMatres(x, y)));
+  const stemMatches = (stem: string, full: string): boolean => {
+    if (stem.length < 3 || full.length < 3) return false;
+    if (stem === full) return true;
+    if (plur(stem) === plur(full) && plur(stem) !== stem) return true;
+    if (isTalmudicVariant(stem, full)) return true;
+    return matchInternalMatres(stem, full);
+  };
+  if (va.some((x) => stemMatches(x, pb))) return true;
+  return vb.some((y) => stemMatches(y, pa));
 }
 
 /** Collapses letters the scans' OCR confuses (ש/ס, א/ל, ב/כ, ה/ח/ת, ד/ר/ו, י/ז/נ, מ/ם, ע/צ). */
@@ -236,12 +290,13 @@ export function abbreviationSpan(abbr: string, words: string[], pos: number): nu
  * Aligns a quotation with the main text starting at main[pos]. Abbreviations may appear on either
  * side (Rashi אדר' מאיר ↔ Gemara אדר"מ). Returns the index after the last main word, or -1.
  */
-function alignAt(tokens: string[], main: string[], pos: number): number {
+function alignAt(tokens: string[], main: string[], pos: number, strict = false): number {
   let i = 0;
   let p = pos;
+  const matchWord = strict ? wordsMatchStrict : wordsMatch;
   while (i < tokens.length) {
     if (p >= main.length) return -1;
-    if (wordsMatch(tokens[i], main[p])) { i++; p++; continue; }
+    if (matchWord(tokens[i], main[p])) { i++; p++; continue; }
     const mainUsed = abbreviationSpan(tokens[i], main, p);
     if (mainUsed) { i++; p += mainUsed; continue; }
     const tokUsed = abbreviationSpan(main[p], tokens, i);
@@ -249,6 +304,69 @@ function alignAt(tokens: string[], main: string[], pos: number): number {
     return -1;
   }
   return p;
+}
+
+/**
+ * Aligns a >=3-token DH starting at main[pos] when both the first and last tokens match
+ * verbatim (including abbreviations) and exactly one interior token differs 1-for-1
+ * (e.g. "עד שיצא ניסן" ↔ "עד שיעבור ניסן").
+ */
+function alignFramedSingleMismatch(
+  tokens: string[],
+  main: string[],
+  pos: number,
+  maxEnd: number
+): number {
+  if (tokens.length < 3 || pos > maxEnd) return -1;
+  let i = 0;
+  let p = pos;
+  let hasStrongAnchor = false;
+  const markAnchor = (tok: string, mainTok: string) => {
+    if (plainWord(tok).length >= 3 || plainWord(mainTok).length >= 3) hasStrongAnchor = true;
+  };
+
+  const stepExact = (): boolean => {
+    if (p > maxEnd) return false;
+    if (wordsMatch(tokens[i], main[p])) {
+      markAnchor(tokens[i], main[p]);
+      i++;
+      p++;
+      return true;
+    }
+    const mUsed = abbreviationSpan(tokens[i], main, p);
+    if (mUsed > 0 && p + mUsed - 1 <= maxEnd) {
+      hasStrongAnchor = true;
+      i++;
+      p += mUsed;
+      return true;
+    }
+    const tUsed = abbreviationSpan(main[p], tokens, i);
+    if (tUsed > 0 && i + tUsed <= tokens.length) {
+      hasStrongAnchor = true;
+      i += tUsed;
+      p++;
+      return true;
+    }
+    return false;
+  };
+
+  if (!stepExact()) return -1;
+
+  let mismatches = 0;
+  while (i < tokens.length) {
+    if (p > maxEnd) return -1;
+    if (stepExact()) continue;
+    // Both first and last tokens must match verbatim; only one interior token may differ 1-for-1.
+    if (i < tokens.length - 1 && mismatches === 0) {
+      mismatches = 1;
+      i++;
+      p++;
+      continue;
+    }
+    return -1;
+  }
+
+  return mismatches === 1 && hasStrongAnchor ? p : -1;
 }
 
 interface Token<T> { text: string; hs: T[]; endsClause?: boolean }
@@ -379,12 +497,26 @@ interface Piece<T> { commentator: DhCommentator; words: T[]; bodyWords?: string[
 /** Longest opening (in words); a run cut at a line end continues on the commentator's next line. */
 export const MAX_DH_WORDS = 15;
 
+/** Extended cap specifically for הכי גרסינן / ה"ג textual emendation openings. */
+export const MAX_HG_DH_WORDS = 30;
+
+function startsWithHachiGarsinan<T extends Pick<DhHotspotLike, 'word' | 'quoteAfter'>>(words: T[]): boolean {
+  if (words.length === 0) return false;
+  const p0 = plainWord(words[0].word);
+  const p1 = words.length > 1 ? plainWord(words[1].word) : '';
+  const garsinanNorm = plainWord('גרסינן');
+  if (p0 === 'הכי' && p1 === garsinanNorm) return true;
+  if (p0 === 'הג' && (/["'״׳]/.test(words[0].word) || Boolean(words[0].quoteAfter) || words.length >= 3)) return true;
+  if (p0 === 'ה' && p1 === 'ג' && (/["'״׳]/.test(words[0].word + words[1].word) || Boolean(words[0].quoteAfter))) return true;
+  return false;
+}
+
 const endsWith = (w: string, ch: string) => String(w || '').trim().endsWith(ch);
 
 /**
  * Finds every opening. Vilna typesetting rules:
  * - An entry starts at the commentator's first word or right after its previous entry's ":";
- *   its opening ends at the first "." (or וכו׳ / MAX_DH_WORDS).
+ *   its opening ends at the first "." (or וכו׳ / MAX_DH_WORDS; MAX_HG_DH_WORDS for הכי גרסינן / ה"ג).
  * - The commentator of every word was decided upstream from the scan's text streams and
  *   typefaces (vilnaCommentaryStreams), never from where on the page it sits.
  */
@@ -422,11 +554,12 @@ function extractDibburimInternal<T extends DhHotspotLike>(hotspots: T[], include
           raw.push(cur);
         }
         cur.words.push(w);
+        const wordLimit = startsWithHachiGarsinan(cur.words) ? MAX_HG_DH_WORDS : MAX_DH_WORDS;
         if (dot || ETC.has(p)) {
           open = false;
           lastClosed = cur;
           cur = null;
-        } else if (cur.words.length >= MAX_DH_WORDS) {
+        } else if (cur.words.length >= wordLimit) {
           drop();
           open = false;
         }
@@ -467,14 +600,38 @@ function findAllInMain(
   tokens: string[],
   main: string[],
   claimed: Set<number>,
-  enforceFree = true
+  enforceFree = true,
+  strict = false
 ): Array<{ start: number; end: number }> {
   if (tokens.length === 0) return [];
   const out: Array<{ start: number; end: number }> = [];
   for (let s = 0; s < main.length; s++) {
     if (enforceFree && claimed.has(s)) continue;
-    const p = alignAt(tokens, main, s);
+    const p = alignAt(tokens, main, s, strict);
     if (p > s && (!enforceFree || free(s, p - 1, claimed))) {
+      out.push({ start: s, end: p - 1 });
+      s = p - 1;
+    }
+  }
+  return out;
+}
+
+function findFramedSingleMismatchInWindow(
+  tokens: string[],
+  main: string[],
+  winLo: number,
+  winHi: number,
+  claimed: Set<number>
+): Array<{ start: number; end: number }> {
+  if (tokens.length < 3 || main.length === 0) return [];
+  const lo = Math.max(0, winLo);
+  const hi = Math.min(main.length - 1, winHi);
+  if (lo > hi) return [];
+  const out: Array<{ start: number; end: number }> = [];
+  for (let s = lo; s <= hi; s++) {
+    if (claimed.has(s)) continue;
+    const p = alignFramedSingleMismatch(tokens, main, s, hi);
+    if (p > s && free(s, p - 1, claimed)) {
       out.push({ start: s, end: p - 1 });
       s = p - 1;
     }
@@ -944,8 +1101,8 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
         nextBound
       );
 
-      if (matchedTokens.length > 0) {
-        const totalOccurrences = findAllInMain(matchedTokens, mainWords, emptyClaimed, false);
+      if (matchedTokens.length >= 2) {
+        const totalOccurrences = findAllInMain(matchedTokens, mainWords, emptyClaimed, false, true);
         if (totalOccurrences.length >= 2) {
           for (const occ of totalOccurrences) duplicateCandidateSpans.push(occ);
         }
@@ -959,6 +1116,59 @@ export function buildDibburHamatchilLinks<T extends DhHotspotLike>(hotspots: T[]
       }
       for (let i = found.start; i <= found.end; i++) claimed[commentator].add(i);
       if (commentator === 'rashi') spans.push({ key, start: found.start, end: found.end });
+      item.found = found;
+    }
+
+    // Pass 1.5: Chronological framed-anchor bridge for unmatched >=3-word standard openings
+    // whose first and last words match verbatim inside the prev..next linked DH bracket while
+    // one interior word is paraphrased/substituted (e.g. "עד שיצא ניסן" ↔ "עד שיעבור ניסן").
+    for (let idx = 0; idx < prepared.length; idx++) {
+      const item = prepared[idx];
+      if (item.hg.isHg || item.found || item.toks.length < 3) continue;
+
+      let prevEnd = -1;
+      for (let j = idx - 1; j >= 0; j--) {
+        if (prepared[j].found) {
+          prevEnd = prepared[j].found!.end;
+          break;
+        }
+      }
+      let nextStart = mainWords.length;
+      for (let j = idx + 1; j < prepared.length; j++) {
+        if (prepared[j].found) {
+          nextStart = prepared[j].found!.start;
+          break;
+        }
+      }
+      const winLo = prevEnd + 1;
+      const winHi = nextStart - 1;
+      if (winLo > winHi) continue;
+
+      let framedCandidates: Array<{ start: number; end: number }> = [];
+      for (let k = item.toks.length; k >= 3; k--) {
+        const slice = item.toks.slice(0, k).map((t) => t.text);
+        const hits = findFramedSingleMismatchInWindow(slice, mainWords, winLo, winHi, claimed[commentator]);
+        if (hits.length > 0) {
+          framedCandidates = hits;
+          break;
+        }
+      }
+      if (framedCandidates.length === 0) continue;
+
+      let found = pickCandidateByContextOrChronology(
+        framedCandidates,
+        item.piece.bodyWords || [],
+        main,
+        winLo,
+        prevEnd,
+        nextStart
+      );
+      if (commentator === 'tosafot' && item.hasEtc) {
+        const r = spans.find((x) => x.start === found.start && x.end > found.end);
+        if (r && free(found.start, r.end, claimed.tosafot)) found = { start: found.start, end: r.end };
+      }
+      for (let i = found.start; i <= found.end; i++) claimed[commentator].add(i);
+      if (commentator === 'rashi') spans.push({ key: item.key, start: found.start, end: found.end });
       item.found = found;
     }
 

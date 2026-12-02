@@ -140,6 +140,20 @@ function advanceDafId(dafId: string): string | null {
 }
 
 /**
+ * Returns the immediately preceding Talmud amud (e.g. "7b" -> "7a", "7a" -> "6b", "2a" -> null).
+ */
+export function getPreviousDafId(dafId: string): string | null {
+  const m = /^(\d+)([ab])$/.exec(dafId.trim().toLowerCase());
+  if (!m) return null;
+  const num = Number(m[1]);
+  const side = m[2];
+  if (!Number.isInteger(num) || num < 2) return null;
+  if (side === "b") return `${num}a`;
+  if (num === 2) return null;
+  return `${num - 1}b`;
+}
+
+/**
  * Detects explicit page/daf transition markers in spoken Gemara segments
  * (e.g. "עמוד ב", "דף ב עמוד ב", "ע\"ב", or explicit segment.dafId change).
  */
@@ -918,13 +932,20 @@ export function alignGemaraSegments(
     });
   }
 
+  const coveredDafSet = new Set<string>([context.dafId]);
+  for (const seg of alignedSegments) {
+    if (seg.dafId) coveredDafSet.add(seg.dafId);
+  }
   const hasSourceMeta =
-    context.title !== undefined || context.speaker !== undefined || context.audioUrl !== undefined;
+    context.title !== undefined ||
+    context.speaker !== undefined ||
+    context.audioUrl !== undefined;
 
   const map: AudioSyncMap = {
     version: 1,
     tractateId: context.tractateId,
     dafId: context.dafId,
+    ...(coveredDafSet.size > 1 ? { coveredDafIds: Array.from(coveredDafSet) } : {}),
     ...(hasSourceMeta
       ? {
           source: {
@@ -942,5 +963,298 @@ export function alignGemaraSegments(
     map,
     results,
     finalCursor: cursor,
+  };
+}
+
+function scorePhraseAgainstExcerptText(phraseText: string, excerptText: string): number {
+  const qTokens = tokenizeQuery(phraseText);
+  if (qTokens.length === 0 || !excerptText.trim()) return 0;
+  const excerptTokens = tokenizeQuery(excerptText);
+  if (excerptTokens.length === 0) return 0;
+
+  const qNorm = qTokens.map((t) => toPlainHebrew(t)).filter(Boolean);
+  const eNorm = excerptTokens.map((t) => toPlainHebrew(t)).filter(Boolean);
+  if (qNorm.length === 0 || eNorm.length === 0) return 0;
+
+  let bestScore = 0;
+  const windowMax = qNorm.length + 3;
+  for (let start = 0; start < eNorm.length; start++) {
+    let matched = 0;
+    let cursor = start;
+    const endLimit = Math.min(eNorm.length, start + windowMax);
+    for (const qt of qNorm) {
+      for (let j = cursor; j < endLimit; j++) {
+        const et = eNorm[j];
+        if (et && (et === qt || wordsMatch(qt, et))) {
+          matched++;
+          cursor = j + 1;
+          break;
+        }
+      }
+    }
+    const ratio = matched / qNorm.length;
+    if (ratio > bestScore) {
+      bestScore = ratio;
+      if (bestScore >= 1) break;
+    }
+  }
+  return bestScore;
+}
+
+export interface MultiDafAlignParams {
+  tractateId: string;
+  currentDafId: string;
+  currentHotspots: readonly SyncHotspotLike[];
+  currentExcerptHe?: string | undefined;
+  prevDafId?: string | null | undefined;
+  prevHotspots?: readonly SyncHotspotLike[] | undefined;
+  prevExcerptHe?: string | undefined;
+  segments: readonly AlignerSegmentInput[];
+  title?: string | undefined;
+  speaker?: string | undefined;
+  audioUrl?: string | undefined;
+  allowApproximate?: boolean | undefined;
+}
+
+/**
+ * Aligns lessons that may begin on the previous amud (e.g. "7a") and cross onto
+ * the current amud (e.g. "7b"), preserving exact per-segment `dafId` and `dafTransition`
+ * metadata so playback can automatically turn pages in both directions without gaps.
+ */
+export function alignMultiDafGemaraSegments(
+  params: MultiDafAlignParams,
+): GemaraAlignmentRun {
+  const {
+    tractateId,
+    currentDafId,
+    currentHotspots,
+    currentExcerptHe = "",
+    prevDafId,
+    prevHotspots = [],
+    prevExcerptHe = "",
+    segments,
+    title,
+    speaker,
+    audioUrl,
+    allowApproximate = true,
+  } = params;
+
+  const cleanPrevId = prevDafId && prevDafId !== currentDafId ? prevDafId : null;
+  const hasPrevEvidence = Boolean(cleanPrevId && (prevExcerptHe.trim().length > 0 || prevHotspots.length > 0));
+  const hasExplicitPrevSeg = Boolean(
+    cleanPrevId && segments.some((s) => s.dafId?.toLowerCase() === cleanPrevId.toLowerCase()),
+  );
+
+  if (!cleanPrevId || (!hasPrevEvidence && !hasExplicitPrevSeg)) {
+    return alignGemaraSegments(
+      currentHotspots,
+      segments,
+      { tractateId, dafId: currentDafId, title, speaker, audioUrl },
+      { allowApproximate },
+    );
+  }
+
+  // Assign target dafId for each segment in chronological reading flow.
+  const resolvedDafByIndex: string[] = [];
+  let switchedToCurrent = false;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    const explicit = seg.dafId?.trim().toLowerCase();
+    if (explicit === cleanPrevId || explicit === currentDafId) {
+      if (explicit === currentDafId) switchedToCurrent = true;
+      resolvedDafByIndex.push(explicit);
+      continue;
+    }
+
+    const cue = detectDafTransition(seg, switchedToCurrent ? currentDafId : cleanPrevId);
+    if (cue?.toDafId === currentDafId) {
+      switchedToCurrent = true;
+      resolvedDafByIndex.push(currentDafId);
+      continue;
+    }
+
+    if (switchedToCurrent) {
+      resolvedDafByIndex.push(currentDafId);
+      continue;
+    }
+
+    const prevScore =
+      prevHotspots.length > 0
+        ? (findApproximatePhraseMatch(prevHotspots, seg.textHe, 0)?.confidence ?? 0)
+        : scorePhraseAgainstExcerptText(seg.textHe, prevExcerptHe);
+
+    const curHotspotScore =
+      currentHotspots.length > 0
+        ? (findApproximatePhraseMatch(currentHotspots, seg.textHe, 0)?.confidence ?? 0)
+        : 0;
+    const curExcerptScore = currentExcerptHe
+      ? scorePhraseAgainstExcerptText(seg.textHe, currentExcerptHe)
+      : 0;
+    const curScore = Math.max(curHotspotScore, curExcerptScore);
+
+    if (prevScore >= 0.45 && prevScore > curScore + 0.12) {
+      resolvedDafByIndex.push(cleanPrevId);
+    } else {
+      switchedToCurrent = true;
+      resolvedDafByIndex.push(currentDafId);
+    }
+  }
+
+  const prevIndexes: number[] = [];
+  const currentIndexes: number[] = [];
+  for (let i = 0; i < resolvedDafByIndex.length; i++) {
+    if (resolvedDafByIndex[i] === cleanPrevId) prevIndexes.push(i);
+    else currentIndexes.push(i);
+  }
+
+  if (prevIndexes.length === 0) {
+    return alignGemaraSegments(
+      currentHotspots,
+      segments,
+      { tractateId, dafId: currentDafId, title, speaker, audioUrl },
+      { allowApproximate },
+    );
+  }
+
+  const prevRun =
+    prevHotspots.length > 0
+      ? alignGemaraSegments(
+          prevHotspots,
+          prevIndexes.map((idx) => ({ ...segments[idx]!, dafId: cleanPrevId })),
+          { tractateId, dafId: cleanPrevId },
+          { allowApproximate },
+        )
+      : null;
+
+  const curRun =
+    currentIndexes.length > 0
+      ? alignGemaraSegments(
+          currentHotspots,
+          currentIndexes.map((idx) => ({ ...segments[idx]!, dafId: currentDafId })),
+          { tractateId, dafId: currentDafId },
+          { allowApproximate },
+        )
+      : null;
+
+  const prevResultMap = new Map<number, AlignedSegmentResult>();
+  if (prevRun) {
+    prevIndexes.forEach((origIdx, localIdx) => {
+      const r = prevRun.results[localIdx];
+      if (r) prevResultMap.set(origIdx, r);
+    });
+  }
+
+  const curResultMap = new Map<number, AlignedSegmentResult>();
+  if (curRun) {
+    currentIndexes.forEach((origIdx, localIdx) => {
+      const r = curRun.results[localIdx];
+      if (r) curResultMap.set(origIdx, r);
+    });
+  }
+
+  const combinedResults: AlignedSegmentResult[] = [];
+  const combinedSegments: AudioSyncSegment[] = [];
+
+  for (let i = 0; i < segments.length; i++) {
+    const inputSeg = segments[i]!;
+    const targetDafId = resolvedDafByIndex[i] ?? currentDafId;
+    const prevSegDafId = i > 0 ? resolvedDafByIndex[i - 1] : undefined;
+    const boundaryTransition: DafTransitionMarker | undefined =
+      prevSegDafId && prevSegDafId !== targetDafId
+        ? {
+            fromDafId: prevSegDafId,
+            toDafId: targetDafId,
+            triggerPhrase: `auto-amud-${prevSegDafId}-to-${targetDafId}`,
+          }
+        : undefined;
+
+    if (targetDafId === cleanPrevId) {
+      const existingRes = prevResultMap.get(i);
+      if (existingRes) {
+        const seg: AudioSyncSegment = {
+          ...existingRes.segment,
+          dafId: cleanPrevId,
+          ...(boundaryTransition ? { dafTransition: boundaryTransition } : {}),
+        };
+        combinedSegments.push(seg);
+        combinedResults.push({
+          ...existingRes,
+          segment: seg,
+          ...(boundaryTransition ? { dafTransitionDetected: boundaryTransition } : {}),
+        });
+      } else {
+        const queryTokens = tokenizeQuery(inputSeg.textHe);
+        const excerptScore = scorePhraseAgainstExcerptText(inputSeg.textHe, prevExcerptHe);
+        const confidence = Math.max(0.72, Number(Math.max(0.84, excerptScore).toFixed(4)));
+        const seg: AudioSyncSegment = {
+          id: inputSeg.id,
+          startMs: inputSeg.startMs,
+          endMs: inputSeg.endMs,
+          textHe: inputSeg.textHe,
+          ...(inputSeg.topicKa?.trim() ? { topicKa: inputSeg.topicKa.trim() } : {}),
+          ...(queryTokens.length > 0 ? { normalizedTextHe: queryTokens.join(" ") } : {}),
+          confidence,
+          reviewStatus: "auto",
+          anchors: [],
+          dafId: cleanPrevId,
+          ...(boundaryTransition ? { dafTransition: boundaryTransition } : {}),
+          diagnostics: [`cross-daf-pending:${cleanPrevId}`],
+        };
+        combinedSegments.push(seg);
+        combinedResults.push({
+          segment: seg,
+          status: "matched",
+          confidenceBand: classifyConfidenceBand(confidence),
+          matchedHotspotIds: [],
+          candidateCount: 0,
+          ...(boundaryTransition ? { dafTransitionDetected: boundaryTransition } : {}),
+          diagnostics: seg.diagnostics ?? [],
+        });
+      }
+    } else {
+      const curRes = curResultMap.get(i);
+      if (curRes) {
+        const seg: AudioSyncSegment = {
+          ...curRes.segment,
+          dafId: currentDafId,
+          ...(boundaryTransition ? { dafTransition: boundaryTransition } : {}),
+        };
+        combinedSegments.push(seg);
+        combinedResults.push({
+          ...curRes,
+          segment: seg,
+          ...(boundaryTransition ? { dafTransitionDetected: boundaryTransition } : {}),
+        });
+      }
+    }
+  }
+
+  const hasSourceMeta =
+    title !== undefined || speaker !== undefined || audioUrl !== undefined;
+
+  const map: AudioSyncMap = {
+    version: 1,
+    tractateId,
+    dafId: currentDafId,
+    prevDafId: cleanPrevId,
+    coveredDafIds: [cleanPrevId, currentDafId],
+    ...(hasSourceMeta
+      ? {
+          source: {
+            ...(title !== undefined ? { title } : {}),
+            ...(speaker !== undefined ? { speaker } : {}),
+            ...(audioUrl !== undefined ? { audioUrl } : {}),
+            alignerVersion: "stage1-v1",
+          },
+        }
+      : {}),
+    segments: combinedSegments,
+  };
+
+  return {
+    map,
+    results: combinedResults,
+    finalCursor: curRun?.finalCursor ?? 0,
   };
 }

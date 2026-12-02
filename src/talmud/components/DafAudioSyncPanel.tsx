@@ -53,7 +53,11 @@ import {
   type AudioSourceConfig,
   type SegmentMatchKind,
 } from "../utils/audioSyncStorage";
-import { alignGemaraSegments } from "../utils/gemaraPhraseAligner";
+import {
+  alignMultiDafGemaraSegments,
+  alignGemaraSegments,
+  getPreviousDafId,
+} from "../utils/gemaraPhraseAligner";
 
 export interface DafAudioSyncPanelProps {
   open?: boolean;
@@ -65,6 +69,13 @@ export interface DafAudioSyncPanelProps {
   hotspots: readonly SyncHotspotLike[];
   dafExcerptHe?: string;
   dafReferenceKa?: string;
+  prevDafId?: string | null;
+  prevDafExcerptHe?: string;
+  prevDafReferenceKa?: string;
+  onLoadDafContext?: (
+    targetDafId: string,
+  ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
+  onNavigateToDaf?: (targetDafId: string) => void;
   onClose: () => void;
   onActiveHighlightChange: (
     hotspotIds: ReadonlySet<string>,
@@ -103,6 +114,11 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
   hotspots,
   dafExcerptHe,
   dafReferenceKa,
+  prevDafId,
+  prevDafExcerptHe,
+  prevDafReferenceKa,
+  onLoadDafContext,
+  onNavigateToDaf,
   onClose,
   onActiveHighlightChange,
   onAutoScrollChange,
@@ -118,6 +134,17 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
   const autoSyncDesiredRef = useRef(false);
   const autoSyncTriggeredKeyRef = useRef<string | null>(null);
   const autoReSyncAttemptedKeyRef = useRef<string | null>(null);
+  const lessonSessionRef = useRef<{
+    tractateId: string;
+    homeDafId: string;
+    coveredDafIds: string[];
+  } | null>(null);
+  const seekNavPendingRef = useRef(false);
+  const lastAutoNavRef = useRef<{ targetDafId: string; at: number } | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const syncMapRef = useRef<AudioSyncMap | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
 
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioFileName, setAudioFileName] = useState<string | null>(null);
@@ -181,9 +208,57 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     };
   }, [revokeCurrentAudioUrl, onActiveHighlightChange, onRegisterSeekHandler]);
 
+  syncMapRef.current = syncMap;
+  audioUrlRef.current = audioUrl;
+
+  const updateLessonSessionFromMap = useCallback((map: AudioSyncMap | null) => {
+    if (!map) return;
+    const covered = new Set<string>([map.dafId.toLowerCase()]);
+    if (map.prevDafId) covered.add(map.prevDafId.toLowerCase());
+    if (map.coveredDafIds) {
+      for (const c of map.coveredDafIds) covered.add(c.toLowerCase());
+    }
+    for (const s of map.segments) {
+      if (s.dafId) covered.add(s.dafId.toLowerCase());
+    }
+    lessonSessionRef.current = {
+      tractateId: map.tractateId,
+      homeDafId: map.dafId,
+      coveredDafIds: Array.from(covered),
+    };
+  }, []);
+
   // Load persisted sync map, local cached file, and source URL settings for the active daf
   useEffect(() => {
+    const activeSession = lessonSessionRef.current;
+    const curSyncMap = syncMapRef.current;
+    const coveredSet = new Set<string>(
+      (activeSession?.coveredDafIds ?? []).map((d) => d.toLowerCase()),
+    );
+    if (curSyncMap?.coveredDafIds) {
+      for (const c of curSyncMap.coveredDafIds) coveredSet.add(c.toLowerCase());
+    }
+    if (curSyncMap?.prevDafId) coveredSet.add(curSyncMap.prevDafId.toLowerCase());
+    if (curSyncMap?.dafId) coveredSet.add(curSyncMap.dafId.toLowerCase());
+
+    const hasLiveAudio = Boolean(
+      audioUrlRef.current || audioBlobRef.current || remoteAudioUrlRef.current,
+    );
+    const shouldKeepActiveSession =
+      openRef.current &&
+      activeSession &&
+      activeSession.tractateId === tractateId &&
+      coveredSet.has(dafId.toLowerCase()) &&
+      (hasLiveAudio || curSyncMap?.tractateId === tractateId);
+
+    if (shouldKeepActiveSession) {
+      return;
+    }
+
     let cancelled = false;
+    lessonSessionRef.current = null;
+    seekNavPendingRef.current = false;
+    lastAutoNavRef.current = null;
     setIsPlaying(false);
     setCurrentTimeMs(0);
     setDurationMs(0);
@@ -211,6 +286,9 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
       .then(([loadedMap, loadedFile]) => {
         if (cancelled) return;
         setSyncMap(loadedMap);
+        if (loadedMap) {
+          updateLessonSessionFromMap(loadedMap);
+        }
         if (loadedFile) {
           audioBlobRef.current = loadedFile.blob;
           sourceKeyRef.current = `local:${loadedFile.fileName}`;
@@ -232,7 +310,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [tractateId, dafId, revokeCurrentAudioUrl]);
+  }, [tractateId, dafId, revokeCurrentAudioUrl, updateLessonSessionFromMap]);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -258,8 +336,8 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
 
   const resolutionSummary = useMemo(() => {
     if (!syncMap) return null;
-    return resolveSegmentsWithApproximateFallback(syncMap, hotspots);
-  }, [syncMap, hotspots]);
+    return resolveSegmentsWithApproximateFallback(syncMap, hotspots, dafId);
+  }, [syncMap, hotspots, dafId]);
 
   const resolvedBySegment = useMemo(
     () => resolutionSummary?.bySegment ?? new Map<string, string[]>(),
@@ -271,10 +349,18 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     [resolutionSummary],
   );
 
+  const hasDisplayedDafSegments = useMemo(() => {
+    if (!syncMap) return false;
+    return syncMap.segments.some(
+      (s) => (s.dafId ?? syncMap.dafId).trim().toLowerCase() === dafId.trim().toLowerCase(),
+    );
+  }, [syncMap, dafId]);
+
   const hasZeroMatches = Boolean(
     syncMap &&
       syncMap.segments.length > 0 &&
       hotspots.length > 0 &&
+      hasDisplayedDafSegments &&
       (resolutionSummary?.matchedSegmentCount ?? 0) === 0,
   );
 
@@ -298,12 +384,44 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     onActiveHighlightChange(new Set(ids), activeSegment.id);
   }, [open, activeSegment, resolvedBySegment, onActiveHighlightChange]);
 
+  // Automatic uninterrupted backward/forward page-turn when active segment belongs to prevDaf/homeDaf
+  useEffect(() => {
+    if (!open || !onNavigateToDaf || !syncMap || !activeSegment) return;
+    const targetDafId = (activeSegment.dafId || syncMap.dafId).trim().toLowerCase();
+    const curDafId = dafId.trim().toLowerCase();
+    if (!targetDafId || targetDafId === curDafId) {
+      seekNavPendingRef.current = false;
+      return;
+    }
+    if (!isPlaying && !seekNavPendingRef.current) return;
+
+    const allowedDafs = new Set<string>([syncMap.dafId.toLowerCase()]);
+    if (syncMap.prevDafId) allowedDafs.add(syncMap.prevDafId.toLowerCase());
+    if (syncMap.coveredDafIds) {
+      for (const c of syncMap.coveredDafIds) allowedDafs.add(c.toLowerCase());
+    }
+    for (const s of syncMap.segments) {
+      if (s.dafId) allowedDafs.add(s.dafId.toLowerCase());
+    }
+    if (!allowedDafs.has(targetDafId)) return;
+
+    const now = Date.now();
+    const last = lastAutoNavRef.current;
+    if (last && last.targetDafId === targetDafId && now - last.at < 450) {
+      return;
+    }
+    lastAutoNavRef.current = { targetDafId, at: now };
+    seekNavPendingRef.current = false;
+    onNavigateToDaf(targetDafId);
+  }, [open, onNavigateToDaf, syncMap, activeSegment, dafId, isPlaying]);
+
   useEffect(() => {
     onAutoScrollChange(autoScroll);
   }, [autoScroll, onAutoScrollChange]);
 
   const seekToMs = useCallback((targetMs: number) => {
     const clamped = Math.max(0, Math.round(targetMs));
+    seekNavPendingRef.current = true;
     setCurrentTimeMs(clamped);
     const el = audioRef.current;
     if (el) {
@@ -324,10 +442,47 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     });
   }, [open, wordSeekEnabled, syncMap, hotspotToSegment, onRegisterSeekHandler, seekToMs]);
 
-  const persistUpdatedMap = useCallback(async (nextMap: AudioSyncMap) => {
-    setSyncMap(nextMap);
-    await saveAudioSyncMap(nextMap);
-  }, []);
+  const persistUpdatedMap = useCallback(
+    async (nextMap: AudioSyncMap) => {
+      updateLessonSessionFromMap(nextMap);
+      setSyncMap(nextMap);
+      await saveAudioSyncMap(nextMap);
+    },
+    [updateLessonSessionFromMap],
+  );
+
+  const resolveAdjacentPrevContext = useCallback(async (): Promise<{
+    prevDafId: string | null;
+    prevExcerptHe: string;
+    prevReferenceKa: string;
+  }> => {
+    const targetPrevId = prevDafId !== undefined ? prevDafId : getPreviousDafId(dafId);
+    if (!targetPrevId) {
+      return { prevDafId: null, prevExcerptHe: "", prevReferenceKa: "" };
+    }
+    if (prevDafExcerptHe && prevDafExcerptHe.trim().length > 0) {
+      return {
+        prevDafId: targetPrevId,
+        prevExcerptHe: prevDafExcerptHe,
+        prevReferenceKa: prevDafReferenceKa ?? "",
+      };
+    }
+    if (onLoadDafContext) {
+      try {
+        const loaded = await onLoadDafContext(targetPrevId);
+        if (loaded && loaded.dafExcerptHe.trim().length > 0) {
+          return {
+            prevDafId: targetPrevId,
+            prevExcerptHe: loaded.dafExcerptHe,
+            prevReferenceKa: loaded.dafReferenceKa ?? "",
+          };
+        }
+      } catch {
+        // Proceed gracefully with current daf alone
+      }
+    }
+    return { prevDafId: targetPrevId, prevExcerptHe: "", prevReferenceKa: "" };
+  }, [dafId, onLoadDafContext, prevDafExcerptHe, prevDafId, prevDafReferenceKa]);
 
   const alignTranscriptText = useCallback(
     async (rawText: string, sourceTitle?: string) => {
@@ -342,11 +497,17 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
         return;
       }
 
-      const run = alignGemaraSegments(hotspots, segments, {
+      const prevCtx = await resolveAdjacentPrevContext();
+      const homeDaf = syncMap?.dafId ?? dafId;
+      const run = alignMultiDafGemaraSegments({
         tractateId,
-        dafId,
+        currentDafId: homeDaf,
+        currentHotspots: hotspots,
+        currentExcerptHe: dafExcerptHe,
+        prevDafId: prevCtx.prevDafId,
+        prevExcerptHe: prevCtx.prevExcerptHe,
+        segments,
         title: sourceTitle ?? `${tractateNameKa} ${dafMarkHe}`,
-      }, {
         allowApproximate: true,
       });
       await persistUpdatedMap(run.map);
@@ -359,7 +520,18 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
       );
       setIsSegmentsExpanded(true);
     },
-    [dafId, dafMarkHe, durationMs, hotspots, persistUpdatedMap, tractateId, tractateNameKa],
+    [
+      dafExcerptHe,
+      dafId,
+      dafMarkHe,
+      durationMs,
+      hotspots,
+      persistUpdatedMap,
+      resolveAdjacentPrevContext,
+      syncMap?.dafId,
+      tractateId,
+      tractateNameKa,
+    ],
   );
 
   const handleAudioFileSelected = useCallback(
@@ -445,12 +617,21 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
           }
         }
 
+        const prevCtx = await resolveAdjacentPrevContext();
+        const homeDaf = syncMap?.dafId ?? dafId;
         const payload: Record<string, unknown> = {
           durationMs: resolvedDurationMs > 0 ? resolvedDurationMs : undefined,
           tractateId,
-          dafId,
+          dafId: homeDaf,
           dafExcerptHe,
           dafReferenceKa,
+          ...(prevCtx.prevDafId && prevCtx.prevExcerptHe
+            ? {
+                prevDafId: prevCtx.prevDafId,
+                prevDafExcerptHe: prevCtx.prevExcerptHe,
+                ...(prevCtx.prevReferenceKa ? { prevDafReferenceKa: prevCtx.prevReferenceKa } : {}),
+              }
+            : {}),
         };
 
         if (blob) {
@@ -474,6 +655,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
             endMs: number;
             textHe: string;
             topicKa?: string;
+            dafId?: string;
           }>;
           error?: string;
           code?: string;
@@ -502,20 +684,26 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
           return;
         }
 
-        const run = alignGemaraSegments(
-          hotspots,
-          aiSegments,
-          {
-            tractateId,
-            dafId,
-            title: audioFileName ?? `${tractateNameKa} ${dafMarkHe}`,
-          },
-          { allowApproximate: true },
-        );
+        const run = alignMultiDafGemaraSegments({
+          tractateId,
+          currentDafId: homeDaf,
+          currentHotspots: hotspots,
+          currentExcerptHe: dafExcerptHe,
+          prevDafId: prevCtx.prevDafId,
+          prevExcerptHe: prevCtx.prevExcerptHe,
+          segments: aiSegments,
+          title: audioFileName ?? `${tractateNameKa} ${dafMarkHe}`,
+          allowApproximate: true,
+        });
         await persistUpdatedMap(run.map);
         const boundCount = run.results.filter((r) => r.matchedHotspotIds.length > 0).length;
+        const prevDafSegCount = run.map.segments.filter(
+          (s) => s.dafId && s.dafId.toLowerCase() !== homeDaf.toLowerCase(),
+        ).length;
         setStatusMessage(
-          `AI სინქი დასრულდა: ${boundCount}/${run.map.segments.length} სეგმენტი მიბმულია დაფაზე.`,
+          prevDafSegCount > 0 && prevCtx.prevDafId
+            ? `AI სინქი დასრულდა (${prevCtx.prevDafId} → ${homeDaf}): ${run.map.segments.length} სეგმენტი.`
+            : `AI სინქი დასრულდა: ${boundCount}/${run.map.segments.length} სეგმენტი მიბმულია დაფაზე.`,
         );
         if (!opts?.auto) {
           setIsSegmentsExpanded(true);
@@ -536,9 +724,15 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
       durationMs,
       hotspots,
       persistUpdatedMap,
+      resolveAdjacentPrevContext,
+      syncMap?.dafId,
       tractateId,
       tractateNameKa,
     ],
+  );
+
+  const isVisitingAdjacentDaf = Boolean(
+    syncMap && syncMap.dafId.trim().toLowerCase() !== dafId.trim().toLowerCase(),
   );
 
   // Automatic AI sync when audio plays without a map OR with a stale 0-match cached map
@@ -560,7 +754,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
       return;
     }
 
-    if (hasZeroMatches && (autoSyncDesiredRef.current || isPlaying)) {
+    if (hasZeroMatches && !isVisitingAdjacentDaf && (autoSyncDesiredRef.current || isPlaying)) {
       if (autoReSyncAttemptedKeyRef.current === dedupeKey) return;
       autoReSyncAttemptedKeyRef.current = dedupeKey;
       void handleRunAiTranscribe({ auto: true });
@@ -574,6 +768,7 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     hotspots.length,
     isPlaying,
     isTranscribing,
+    isVisitingAdjacentDaf,
     open,
     syncMap,
     tractateId,
@@ -782,7 +977,9 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
         const text = await file.text();
         if (file.name.toLowerCase().endsWith(".json")) {
           const imported = importSyncMapJson(text);
-          if (imported.tractateId !== tractateId || imported.dafId !== dafId) {
+          const matchesDaf =
+            imported.dafId === dafId || Boolean(imported.coveredDafIds?.includes(dafId));
+          if (imported.tractateId !== tractateId || !matchesDaf) {
             setErrorMessage(
               `ეს JSON განკუთვნილია ${imported.tractateId} ${imported.dafId}-სთვის და არა მიმდინარე დაფისთვის (${tractateId} ${dafId}).`,
             );
@@ -809,7 +1006,9 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     if (raw.startsWith("{")) {
       try {
         const imported = importSyncMapJson(raw);
-        if (imported.tractateId !== tractateId || imported.dafId !== dafId) {
+        const matchesDaf =
+          imported.dafId === dafId || Boolean(imported.coveredDafIds?.includes(dafId));
+        if (imported.tractateId !== tractateId || !matchesDaf) {
           setErrorMessage(`JSON ეკუთვნის სხვა დაფს (${imported.tractateId} ${imported.dafId}).`);
           return;
         }
@@ -850,11 +1049,15 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
   }, [dafId, syncMap, tractateId]);
 
   const handleClearSyncData = useCallback(async () => {
+    const mapHomeDaf = syncMap?.dafId ?? dafId;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.removeAttribute("src");
     }
     revokeCurrentAudioUrl();
+    lessonSessionRef.current = null;
+    seekNavPendingRef.current = false;
+    lastAutoNavRef.current = null;
     audioBlobRef.current = null;
     remoteAudioUrlRef.current = null;
     sourceKeyRef.current = null;
@@ -871,10 +1074,10 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
     setStatusMessage("მიმდინარე დაფის აუდიო სინქრონიზაცია გასუფთავდა.");
     setErrorMessage(null);
     await Promise.all([
-      deleteAudioSyncMap(tractateId, dafId),
-      deleteAudioSyncFile(tractateId, dafId),
+      deleteAudioSyncMap(tractateId, mapHomeDaf),
+      deleteAudioSyncFile(tractateId, mapHomeDaf),
     ]);
-  }, [dafId, revokeCurrentAudioUrl, tractateId]);
+  }, [dafId, revokeCurrentAudioUrl, syncMap?.dafId, tractateId]);
 
   const handleCycleSpeed = useCallback(() => {
     const curIdx = SPEED_OPTIONS.indexOf(playbackRate as (typeof SPEED_OPTIONS)[number]);
@@ -1032,6 +1235,14 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                 <span className="text-xs font-extrabold tracking-tight truncate">
                   აუდიო სინქი • {tractateNameKa} {dafMarkHe}
                 </span>
+                {syncMap?.coveredDafIds && syncMap.coveredDafIds.length > 1 && (
+                  <span
+                    data-testid="multi-daf-coverage-badge"
+                    className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[10px] font-black shrink-0"
+                  >
+                    {syncMap.coveredDafIds.join(" → ")}
+                  </span>
+                )}
                 {audioFileName && (
                   <span className="hidden sm:inline text-[11px] font-semibold opacity-75 truncate max-w-[170px]">
                     ({audioFileName})
@@ -1556,6 +1767,11 @@ export const DafAudioSyncPanel: React.FC<DafAudioSyncPanelProps> = ({
                               <span className="text-[10px] font-mono tabular-nums opacity-75 shrink-0">
                                 {formatMsToTimestamp(seg.startMs)}–{formatMsToTimestamp(seg.endMs)}
                               </span>
+                              {seg.dafId && syncMap?.coveredDafIds && syncMap.coveredDafIds.length > 1 && (
+                                <span className="px-1 py-0.5 rounded bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[9px] font-black shrink-0">
+                                  {seg.dafId}
+                                </span>
+                              )}
                               <div className="min-w-0 flex-1">
                                 <div dir="rtl" className="font-serif text-xs font-bold truncate">
                                   {seg.textHe}

@@ -22,10 +22,12 @@ import { SACRED_REALMS, getBooksForRealm, SacredRealmId } from '../data/tanakhAn
 import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 import { getBackendUrl } from '../utils/georgianTranslator';
+import { ShasSearchWorkspace } from './ShasSearchWorkspace';
+import type { ShasJumpOptions, ShasSearchResultItem } from '../types/shasSearch';
 
 interface VoiceAndAiNavModalProps {
   isOpen: boolean;
-  initialTab: 'voice' | 'ai' | 'gemini';
+  initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
   onClose: () => void;
   onNavigateToDaf: (
     tractateId: string,
@@ -33,6 +35,7 @@ interface VoiceAndAiNavModalProps {
     sectionId?: string,
     highlightQuery?: string
   ) => void;
+  onNavigateFromShas?: (item: ShasSearchResultItem, options?: ShasJumpOptions) => void;
   onNavigateToRealm?: (
     realmId: SacredRealmId,
     bookId?: string,
@@ -796,13 +799,14 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
   initialTab,
   onClose,
   onNavigateToDaf,
+  onNavigateFromShas,
   onNavigateToRealm,
   onPrevAmud,
   onNextAmud,
   currentDafData,
   isDark,
 }) => {
-  const [activeTab, setActiveTab] = useState<'voice' | 'ai' | 'gemini'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'voice' | 'ai' | 'gemini' | 'shas'>(initialTab);
   const [isListening, setIsListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState<'ka-GE' | 'he-IL' | 'en-US'>('ka-GE');
   const [transcript, setTranscript] = useState('');
@@ -1724,6 +1728,21 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
               <MessageSquare className="w-4 h-4" />
               <span>ჰკითხე Gemini-ს (წყაროებით)</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('shas')}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                activeTab === 'shas'
+                  ? 'bg-gradient-to-b from-[#FAF5EB] via-[#E8D8BE] to-[#C49A6C] text-[#2B1B10] border border-[#FAF5EB] shadow-[0_3px_0_#4A2E1B,0_6px_14px_rgba(92,58,33,0.4)]'
+                  : isDark
+                    ? 'bg-[#362418] text-[#E8D8BE] hover:bg-[#463020]'
+                    : 'bg-[#FAF5EB] text-[#3B2313] border border-[#8C6239]/50'
+              }`}
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>მთელ შასში ძიება (הש״ס)</span>
+            </button>
           </div>
 
           <button
@@ -2094,6 +2113,18 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                   <MessageSquare className="w-4 h-4" />
                   <span>ჰკითხე Gemini-ს</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('shas')}
+                  className={`px-3 py-2.5 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shrink-0 border ${
+                    isDark
+                      ? 'bg-[#2B1D14] hover:bg-[#3A271B] border-[#C49A6C]/50 text-[#FAF5EB]'
+                      : 'bg-[#F5EBDC] hover:bg-[#E8D8BE] border-[#8C6239]/60 text-[#2B1B10]'
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>შასის ტექსტში</span>
+                </button>
               </form>
 
               {/* 3. QUICK 1-CLICK SEARCH SUGGESTION CHIPS ACROSS ALL REALMS */}
@@ -2235,7 +2266,7 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                 ))}
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'gemini' ? (
             /* ============================================================================
                TAB 3: ASK GEMINI AI WITH CLICKABLE RABBINIC SOURCES (שאל את Gemini + מקורות)
                ============================================================================ */
@@ -2498,7 +2529,25 @@ export const VoiceAndAiNavModal: React.FC<VoiceAndAiNavModalProps> = ({
                 )}
               </div>
             </div>
-          )}
+          ) : activeTab === 'shas' ? (
+            <ShasSearchWorkspace
+              currentDafData={currentDafData}
+              isDark={isDark}
+              initialQuery={aiQuery}
+              onJumpToResult={(item, options) => {
+                if (onNavigateFromShas) {
+                  onNavigateFromShas(item, options);
+                } else {
+                  window.dispatchEvent(
+                    new CustomEvent('talmud-shas-navigate-request', {
+                      detail: { item, options },
+                    })
+                  );
+                }
+                onClose();
+              }}
+            />
+          ) : null}
         </div>
           </motion.div>
         </motion.div>

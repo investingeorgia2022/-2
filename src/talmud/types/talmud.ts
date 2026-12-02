@@ -51,6 +51,7 @@ export interface AppSettings {
   enableGemaraBoldToggle?: boolean;
   enableRashiFocusMode?: boolean;
   enableCommentaryJumpSpotlight?: boolean;
+  enableDhInteractionDimming?: boolean;
   enableKacunaAutoSpeak?: boolean;
 }
 

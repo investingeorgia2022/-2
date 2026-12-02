@@ -172,6 +172,28 @@ export async function getDafFromOfflineStorage(
   }
 }
 
+export async function getAllOfflineDafRecords(): Promise<CachedDafRecord[]> {
+  try {
+    const db = await openOfflineDB();
+    const allRecords = await new Promise<CachedDafRecord[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_DAPIM, 'readonly');
+      const store = tx.objectStore(STORE_DAPIM);
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result as CachedDafRecord[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return allRecords.filter(
+      (rec) =>
+        Boolean(rec?.dafData) &&
+        rec.dafData.tractateId === rec.tractateId &&
+        rec.dafData.dafId === rec.dafId
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function getAllOfflineStorageStats(): Promise<OfflineStorageStats> {
   const items: CachedDafSummary[] = [];
   const byTractate: Record<string, CachedDafSummary[]> = {};

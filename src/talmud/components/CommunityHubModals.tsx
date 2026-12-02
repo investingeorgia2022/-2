@@ -863,6 +863,21 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
               <button
                 type="button"
                 data-raw-btn="true"
+                onClick={() => {
+                  onClose();
+                  window.dispatchEvent(new CustomEvent('talmud-open-shas-search'));
+                }}
+                className="crystal-action-orb col-span-2 p-2.5 rounded-2xl! text-xs font-black justify-center cursor-pointer"
+              >
+                <span className="crystal-corner-orb w-6 h-6 shrink-0" data-tone="amber">
+                  <Search className="w-3.5 h-3.5" />
+                </span>
+                <span className="truncate">მთელ შასში ძიება (משנה · גמרא · רש״י · תוס׳)</span>
+              </button>
+
+              <button
+                type="button"
+                data-raw-btn="true"
                 data-tone="amber"
                 onClick={() => {
                   onSelectRealm('yalkut-yosef');

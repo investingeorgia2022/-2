@@ -1037,6 +1037,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     icon: <Sun className="w-4 h-4 text-amber-500 shrink-0" />,
                     checked: Boolean(settings.enableCommentaryJumpSpotlight),
                   },
+                  {
+                    key: 'enableDhInteractionDimming' as const,
+                    title: 'რაშისა და თოსაფოთის დიბურ ჰამათხილის ინტერაქცია',
+                    desc: 'რაშის ან თოსაფოთის დიბურ ჰამათხილზე შეხებისას ან გემარიდან გადასვლისას გამუქდება თუ არა დანარჩენი დაფი',
+                    icon: <Eye className="w-4 h-4 text-amber-500 shrink-0" />,
+                    checked: Boolean(settings.enableDhInteractionDimming),
+                  },
                 ] as const
               ).map((item) => (
                 <div

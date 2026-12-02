@@ -366,5 +366,131 @@ describe('context-first duplicate DH resolution and carrot-orange Gemara markers
   });
 });
 
+describe('Taanit 4b DH fixes: variants, framed paraphrases, long הכי גרסינן, prefix isolation, and leading ו-', () => {
+  it('links Rashi עד אימתי שואלין את הגשמים. to Gemara עד מתי שואלין את הגשמים', () => {
+    expect(wordsMatch('אימתי', 'מתי')).toBe(true);
+    expect(wordsMatch('מאימתי', 'ממתי')).toBe(true);
+    const g = gem(['ורמינהו', 'עד', 'מתי', 'שואלין', 'את', 'הגשמים', 'רבי', 'יהודה'], 10);
+    const r = row(
+      'rashi',
+      [
+        ['עד', RASHI_BOLD], ['אימתי', RASHI_BOLD], ['שואלין', RASHI_BOLD],
+        ['את', RASHI_BOLD], ['הגשמים', RASHI_BOLD, '.'], body('בסוף'),
+      ],
+      30
+    );
+    const { links, roles } = buildDibburHamatchilLinks([...prose(), ...g, ...r]);
+    expect(links).toHaveLength(1);
+    expect(links[0].mainIds).toEqual([g[1].id, g[2].id, g[3].id, g[4].id, g[5].id]);
+    expect(roles.get(g[1].id)).toEqual({ rashi: 'rashi:0' });
+    expect(roles.get(g[2].id)).toEqual({ rashi: 'rashi:0' });
+    expect(roles.get(g[5].id)).toEqual({ rashi: 'rashi:0' });
+  });
+
+  it('links framed single-word paraphrase עד שיצא ניסן. to Gemara עד שיעבור ניסן inside chronological window', () => {
+    const g = gem(
+      [
+        'עד', 'שיעבור', 'הפסח', 'רבי', 'מאיר', 'אומר', 'עד', 'שיעבור', 'ניסן',
+        'אמר', 'רב', 'חסדא', 'במקום', 'שאינו', 'שואל',
+      ],
+      10
+    );
+    const r = [
+      ...row('rashi', [['עד', RASHI_BOLD], ['שיעבור', RASHI_BOLD], ['הפסח', RASHI_BOLD, '.'], ['פירוש', BODY, ':']], 30),
+      ...row('rashi', [['עד', RASHI_BOLD], ['שיצא', RASHI_BOLD], ['ניסן', RASHI_BOLD, '.'], ['כדמסיק', BODY, ':']], 40),
+      ...row('rashi', [['במקום', RASHI_BOLD], ['שאינו', RASHI_BOLD], ['שואל', RASHI_BOLD, '.'], body('הכי')], 50),
+    ];
+    const { links, roles } = buildDibburHamatchilLinks([...prose(), ...g, ...r]);
+    expect(links).toHaveLength(3);
+    const nisanLink = links.find((l) => l.key === 'rashi:1');
+    expect(nisanLink?.mainIds).toEqual([g[6].id, g[7].id, g[8].id]);
+    expect(roles.get(g[6].id)).toEqual({ rashi: 'rashi:1' });
+    expect(roles.get(g[7].id)).toEqual({ rashi: 'rashi:1' });
+    expect(roles.get(g[8].id)).toEqual({ rashi: 'rashi:1' });
+  });
+
+  it('never false-matches framed paraphrases when outer edges differ or frame consists only of 2-letter particles', () => {
+    const g = gem(['עד', 'שיעבור', 'הפסח', 'לא', 'שנא', 'לא'], 10);
+    const r = [
+      ...row('rashi', [['עד', RASHI_BOLD], ['שיצא', RASHI_BOLD], ['ניסן', RASHI_BOLD, '.'], ['א', BODY, ':']], 30),
+      ...row('rashi', [['לא', RASHI_BOLD], ['קשיא', RASHI_BOLD], ['לא', RASHI_BOLD, '.'], body('ב')], 40),
+    ];
+    const { links } = buildDibburHamatchilLinks([...prose(), ...g, ...r]);
+    expect(links).toHaveLength(0);
+  });
+
+  it('preserves 16-17 word הכי גרסינן openings (up to 30 words) and colors both Rashi and Gemara purple', () => {
+    const g = gem(
+      [
+        'עד', 'שיעבור', 'ניסן', 'אמר', 'רב', 'חסדא', 'לא', 'קשיא', 'כאן', 'לשאול',
+        'כאן', 'להזכיר', 'מישאל', 'שאיל', 'ואזיל', 'להזכיר', 'ביו"ט', 'הראשון', 'פסיק',
+        'אמר', 'עולא', 'במקום', 'שאינו', 'שואל',
+      ],
+      10
+    );
+    const hgWords = row(
+      'rashi',
+      [
+        ['הכי', RASHI_BOLD], ['גרסינן', RASHI_BOLD], ['אמר', RASHI_BOLD], ['רב', RASHI_BOLD],
+        ['חסדא', RASHI_BOLD], ['כאן', RASHI_BOLD], ['לשאול', RASHI_BOLD], ['כאן', RASHI_BOLD],
+        ['להזכיר', RASHI_BOLD], ['מישאל', RASHI_BOLD], ['שאיל', RASHI_BOLD], ['ואזיל', RASHI_BOLD],
+        ['והזכרה', RASHI_BOLD], ['ביו', RASHI_BOLD], ['ט', RASHI_BOLD], ['ראשון', RASHI_BOLD],
+        ['פוסק', RASHI_BOLD, '.'], ['לשאול', BODY, ':'],
+      ],
+      40
+    );
+    Object.assign(hgWords[13], { quoteAfter: '"' });
+    const r = [
+      ...row('rashi', [['עד', RASHI_BOLD], ['שיצא', RASHI_BOLD], ['ניסן', RASHI_BOLD, '.'], ['טעמא', BODY, ':']], 30),
+      ...hgWords,
+      ...row('rashi', [['במקום', RASHI_BOLD], ['שאינו', RASHI_BOLD], ['שואל', RASHI_BOLD, '.'], body('הכי')], 55),
+    ];
+    const { links, roles } = buildDibburHamatchilLinks([...prose(), ...g, ...r]);
+    const hgLink = links.find((l) => l.hachiGarsinan);
+    expect(hgLink).toBeDefined();
+    expect(roles.get(hgWords[0].id)?.hachiGarsinan).toBe(true); // הכי
+    expect(roles.get(hgWords[16].id)?.hachiGarsinan).toBe(true); // פוסק.
+    expect(roles.get(g[3].id)?.hachiGarsinan).toBe(true); // אמר
+    expect(roles.get(g[8].id)?.hachiGarsinan).toBe(true); // כאן
+    expect(roles.get(g[18].id)?.hachiGarsinan).toBe(true); // פסיק
+  });
+
+  it('prevents מזכיר ↔ להזכיר prefix collisions and never colors 1-word duplicates orange', () => {
+    expect(wordsMatch('מזכיר', 'להזכיר')).toBe(false);
+    expect(wordsMatch('מזכיר', 'הזכיר')).toBe(false);
+    expect(wordsMatch('לשאול', 'שואל')).toBe(false);
+
+    const g = gem(['כאן', 'להזכיר', 'מזכיר', 'במקום', 'ששואל', 'מזכיר', 'ואזיל'], 10);
+    const r = row('rashi', [['מזכיר', RASHI_BOLD, '.'], body('גבורות'), ['גשמים', BODY, ':']], 35);
+    const { roles } = buildDibburHamatchilLinks([...prose(), ...g, ...r]);
+    expect(roles.get(g[2].id)).toEqual({ rashi: 'rashi:0' });
+    // להזכיר must not match מזכיר, and second מזכיר must not become orange duplicateGemara (1-word DH)
+    expect(roles.get(g[1].id)).toBeUndefined();
+    expect(roles.get(g[5].id)).toBeUndefined();
+  });
+
+  it('matches leading conjunction ו- on 2-letter words (Tosafot והא להו ↔ Gemara הא להו) without merging other prefixes', () => {
+    expect(wordsMatch('והא', 'הא')).toBe(true);
+    expect(wordsMatch('הא', 'והא')).toBe(true);
+    expect(wordsMatch('ולא', 'לא')).toBe(true);
+    expect(wordsMatch('וכי', 'כי')).toBe(true);
+    expect(wordsMatch('ורב', 'רב')).toBe(true);
+    // Must never strip non-ו prefixes down to 2-letter stems
+    expect(wordsMatch('דבר', 'בר')).toBe(false);
+    expect(wordsMatch('שבת', 'בת')).toBe(false);
+    expect(wordsMatch('דעת', 'עת')).toBe(false);
+    expect(wordsMatch('וא', 'א')).toBe(false);
+
+    const g = gem(['פוסק', 'מלהזכיר', 'הא', 'להו', 'מאי', 'שנא'], 10);
+    const t = row('tosafot', [['והא', TOS_BIG], ['להו', TOS_BOLD, '.'], body('כי'), body('המתחיל')], 45);
+    const { links, roles } = buildDibburHamatchilLinks([...prose(), ...g, ...t]);
+    expect(links).toHaveLength(1);
+    expect(links[0].commentator).toBe('tosafot');
+    expect(links[0].mainIds).toEqual([g[2].id, g[3].id]);
+    expect(roles.get(g[2].id)).toEqual({ tosafot: 'tosafot:0' });
+    expect(roles.get(g[3].id)).toEqual({ tosafot: 'tosafot:0' });
+  });
+});
+
 
 

@@ -3,8 +3,9 @@ import { AnimatedMiniGlobeIcon } from './CrystalGlobeHelpers';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Search, X, ChevronUp, ChevronDown, History, Trash2 } from 'lucide-react';
+import { Search, X, ChevronUp, ChevronDown, History, Trash2, Maximize2 } from 'lucide-react';
 import { searchDaf, type DafSearchHit, type SearchableSpot } from '../utils/dafSearch';
+import { ShasSearchWorkspace } from './ShasSearchWorkspace';
 
 const SEARCH_HISTORY_KEY = 'talmud-daf-search-history-v1';
 const SEARCH_LIST_HEIGHT_KEY = 'talmud-daf-search-list-height-v1';
@@ -102,12 +103,15 @@ interface Props {
 /** Floating daf search: every section, abbreviations (ק״ש ↔ קריאת שמע), prefixes, line breaks. */
 export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Props & { showButton?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [searchScopeMode, setSearchScopeMode] = useState<'daf' | 'shas'>('daf');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [recentTerms, setRecentTerms] = useState<string[]>(() => readRecentSearches());
   const inputRef = useRef<HTMLInputElement>(null);
+  const resolvedIsDark =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const hits = useMemo(() => (query.trim().length >= 2 ? searchDaf(spots, query) : []), [spots, query]);
-  useEffect(() => { onHits?.(open ? hits : []); }, [hits, open]);
+  useEffect(() => { onHits?.(open && searchScopeMode === 'daf' ? hits : []); }, [hits, open, searchScopeMode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -208,7 +212,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); setOpen(true); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setOpen(true); }
       if (e.key === 'Escape') {
         recordSearchTerm(queryRef.current);
         setOpen(false);
@@ -265,66 +269,149 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
           <motion.div
             key="daf-search-top-bar"
             data-daf-search-panel="true"
+            data-crystal-shas-search="true"
+            data-crystal-dark={resolvedIsDark ? 'true' : 'false'}
             dir="rtl"
             initial={{ y: '-100%', opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '-100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-            className="fixed top-0 left-0 right-0 z-[400] w-full"
+            className={`${resolvedIsDark ? 'dark ' : ''}fixed top-0 left-0 right-0 z-[400] w-full`}
           >
-            <div className="w-full border-b border-[var(--study-rule)] bg-[var(--study-surface)]/95 text-[var(--study-ink)] shadow-[var(--study-shadow)] backdrop-blur-xl">
-              <div className="mx-auto flex min-h-[54px] w-full items-center gap-2 px-2.5 sm:min-h-[58px] sm:px-4 lg:px-6">
-                <Search className="h-4 w-4 shrink-0 text-[var(--study-muted)] sm:h-5 sm:w-5" />
-                <input
-                  ref={inputRef}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onFocus={() => setShowList(true)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      recordSearchTerm(query);
-                      if (hits.length) pick(picked.current === active ? (active + 1) % hits.length : active);
-                    }
-                    if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); pick(Math.min(hits.length - 1, active + 1)); }
-                    if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); pick(Math.max(0, active - 1)); }
-                  }}
-                  placeholder="חפש בדף… / მოძებნე დაფზე"
-                  className="min-w-0 flex-1 bg-transparent font-serif text-base outline-none placeholder:text-[var(--study-muted)]"
-                />
-                {hits.length > 0 && (
-                  <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--study-muted)]" dir="ltr">{active + 1}/{hits.length}</span>
+            <div className="crystal-window-shell w-full border-x-0! border-t-0! rounded-b-2xl">
+              <div className="crystal-window-header mx-auto flex flex-wrap sm:flex-nowrap min-h-[54px] w-full items-center gap-2 px-2.5 py-1.5 sm:min-h-[58px] sm:px-4 lg:px-6">
+                <div
+                  role="tablist"
+                  aria-label="ძებნის არეალი"
+                  className="crystal-window-trough flex shrink-0 items-center rounded-xl p-0.5 text-xs font-extrabold"
+                  dir="ltr"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    data-raw-btn="true"
+                    aria-selected={searchScopeMode === 'daf'}
+                    onClick={() => setSearchScopeMode('daf')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                      searchScopeMode === 'daf'
+                        ? resolvedIsDark
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#09182D] shadow-xs'
+                          : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                        : resolvedIsDark
+                          ? 'text-slate-300 hover:text-white'
+                          : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                    }`}
+                  >
+                    ამ დაფზე
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    data-raw-btn="true"
+                    aria-selected={searchScopeMode === 'shas'}
+                    onClick={() => setSearchScopeMode('shas')}
+                    className={`rounded-lg px-2.5 py-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                      searchScopeMode === 'shas'
+                        ? resolvedIsDark
+                          ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-[#09182D] shadow-xs'
+                          : 'bg-gradient-to-b from-sky-500 to-sky-700 text-white shadow-xs'
+                        : resolvedIsDark
+                          ? 'text-slate-300 hover:text-white'
+                          : 'text-[#0F294A]/75 hover:text-[#0F294A]'
+                    }`}
+                  >
+                    მთელ შასში
+                  </button>
+                </div>
+
+                {searchScopeMode === 'daf' ? (
+                  <>
+                    <div className="crystal-window-trough flex min-h-[40px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5">
+                      <Search className={`h-4 w-4 shrink-0 sm:h-5 sm:w-5 ${resolvedIsDark ? 'text-amber-300' : 'text-sky-700'}`} />
+                      <input
+                        ref={inputRef}
+                        data-crystal-input="true"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        onFocus={() => setShowList(true)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            recordSearchTerm(query);
+                            if (hits.length) pick(picked.current === active ? (active + 1) % hits.length : active);
+                          }
+                          if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); pick(Math.min(hits.length - 1, active + 1)); }
+                          if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); pick(Math.max(0, active - 1)); }
+                        }}
+                        placeholder="חפש בדף… / მოძებნე დაფზე"
+                        className={`min-w-0 flex-1 !bg-transparent !border-0 font-serif text-base outline-none ${
+                          resolvedIsDark ? '!text-slate-100 placeholder:!text-sky-200/55' : '!text-[#0F294A] placeholder:!text-[#0F294A]/55'
+                        }`}
+                      />
+                      {hits.length > 0 && (
+                        <span className="shrink-0 text-xs font-bold tabular-nums opacity-80" dir="ltr">{active + 1}/{hits.length}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      aria-label="წინა"
+                      disabled={!hits.length}
+                      onClick={() => pick((active - 1 + hits.length) % hits.length)}
+                      className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
+                    >
+                      <ChevronUp className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      aria-label="შემდეგი"
+                      disabled={!hits.length}
+                      onClick={() => pick((active + 1) % hits.length)}
+                      className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
+                    >
+                      <ChevronDown className="h-4 w-4" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex flex-1 items-center justify-between gap-2 min-w-0" dir="ltr">
+                    <span className="truncate text-xs font-bold opacity-85">
+                      ძიება მთელ შასში (37 ტრაქტატი · მიშნა, გემარა, რაში, თოსაფოთი)
+                    </span>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-tone={resolvedIsDark ? 'amber' : 'sky'}
+                      onClick={() => {
+                        setOpen(false);
+                        window.dispatchEvent(
+                          new CustomEvent('talmud-open-shas-search', {
+                            detail: { query: query.trim() },
+                          })
+                        );
+                      }}
+                      className="crystal-action-orb inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl! px-3 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      <span>სრული ფანჯარა</span>
+                    </button>
+                  </div>
                 )}
+
                 <button
                   type="button"
-                  aria-label="წინა"
-                  disabled={!hits.length}
-                  onClick={() => pick((active - 1 + hits.length) % hits.length)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-black/5 active:scale-95 disabled:opacity-30 dark:hover:bg-white/10"
-                >
-                  <ChevronUp className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="შემდეგი"
-                  disabled={!hits.length}
-                  onClick={() => pick((active + 1) % hits.length)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-black/5 active:scale-95 disabled:opacity-30 dark:hover:bg-white/10"
-                >
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
+                  data-raw-btn="true"
+                  data-tone="rose"
                   aria-label="დახურვა"
                   onClick={() => {
                     recordSearchTerm(query);
                     setOpen(false);
                   }}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-black/5 active:scale-95 dark:hover:bg-white/10"
+                  className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              {query.trim().length < 2 && recentTerms.length > 0 && (
+              {searchScopeMode === 'daf' && query.trim().length < 2 && recentTerms.length > 0 && (
                 <div className="border-t border-[var(--study-rule)]/50 px-2.5 py-2.5 sm:px-4 lg:px-6" dir="ltr">
                   <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--study-muted)]">
                     <span className="inline-flex items-center gap-1.5">
@@ -356,7 +443,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                   </div>
                 </div>
               )}
-              {showList && query.trim().length >= 2 && (
+              {searchScopeMode === 'daf' && showList && query.trim().length >= 2 && (
                 <>
                   <ul
                     ref={listRef}
@@ -398,6 +485,26 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                     <span className="h-1 w-10 rounded-full bg-[var(--study-muted)]/45" />
                   </div>
                 </>
+              )}
+              {searchScopeMode === 'shas' && (
+                <div
+                  className="max-h-[76dvh] overflow-y-auto border-t border-[var(--study-rule)]/50 px-2.5 py-3 sm:px-4 lg:px-6"
+                  dir="ltr"
+                >
+                  <ShasSearchWorkspace
+                    compact
+                    isDark={resolvedIsDark}
+                    initialQuery={query}
+                    onJumpToResult={(item, options) => {
+                      setOpen(false);
+                      window.dispatchEvent(
+                        new CustomEvent('talmud-shas-navigate-request', {
+                          detail: { item, options },
+                        })
+                      );
+                    }}
+                  />
+                </div>
               )}
             </div>
           </motion.div>

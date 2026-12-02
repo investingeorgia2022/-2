@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { VilnaPdfHotspot } from "../talmud/components/VilnaPdfInteractiveViewer";
+import type { AudioSyncSegment } from "../talmud/types/audioSync";
 import type { TalmudSentence } from "../talmud/types/talmud";
 import { resolveSyncHotspots } from "../talmud/utils/audioSyncResolver";
-import type { AudioSyncSegment } from "../talmud/utils/audioSyncTypes";
 
 /**
  * @synthetic-fixture
@@ -103,5 +103,29 @@ describe("audioSyncResolver.resolveSyncHotspots (synthetic VilnaPdfHotspot fixtu
     const result = resolveSyncHotspots(hotspots, segment);
     expect(result.status).toBe("resolved");
     expect(result.hotspotIds).toEqual(["vilna-gemara-2-0"]);
+  });
+
+  it("returns unresolved with empty hotspots when segment.dafId mismatches options.currentDafId", () => {
+    const hotspots: VilnaPdfHotspot[] = makeVilnaRow(["אמר", "רבא"], "gemara", 0);
+    const segment: Pick<AudioSyncSegment, "id" | "anchors" | "dafId"> = {
+      id: "seg-prev-amud",
+      dafId: "7a",
+      anchors: [
+        {
+          normalizedWord: "אמר",
+          section: "gemara",
+          occurrence: 1,
+          readingOrderIndex: 0,
+        },
+      ],
+    };
+
+    const mismatch = resolveSyncHotspots(hotspots, segment, { currentDafId: "7b" });
+    expect(mismatch.status).toBe("unresolved");
+    expect(mismatch.hotspotIds).toEqual([]);
+
+    const matched = resolveSyncHotspots(hotspots, segment, { currentDafId: "7a" });
+    expect(matched.status).toBe("resolved");
+    expect(matched.hotspotIds).toEqual(["vilna-gemara-0-0"]);
   });
 });

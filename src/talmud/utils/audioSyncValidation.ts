@@ -224,6 +224,51 @@ export function validateAudioSyncMap(input: unknown): AudioSyncValidationResult 
     });
   }
 
+  const prevDafId = input["prevDafId"];
+  if (prevDafId !== undefined) {
+    if (typeof prevDafId !== "string" || !DAF_ID_PATTERN.test(prevDafId)) {
+      issues.push({
+        path: "prevDafId",
+        code: "INVALID_PREV_DAF_FORMAT",
+        message: `Invalid prevDafId "${String(prevDafId)}". Expected format like "2a" or "15b".`,
+      });
+    } else if (tractateExists && !isValidDafIdForTractate(tractateId as string, prevDafId)) {
+      issues.push({
+        path: "prevDafId",
+        code: "PREV_DAF_OUT_OF_RANGE",
+        message: `prevDafId "${prevDafId}" is out of range for tractate "${tractateId as string}".`,
+      });
+    }
+  }
+
+  const coveredDafIds = input["coveredDafIds"];
+  if (coveredDafIds !== undefined) {
+    if (!Array.isArray(coveredDafIds)) {
+      issues.push({
+        path: "coveredDafIds",
+        code: "INVALID_COVERED_DAF_IDS",
+        message: "coveredDafIds must be an array of dafId strings when provided.",
+      });
+    } else {
+      for (let i = 0; i < coveredDafIds.length; i++) {
+        const cov = coveredDafIds[i];
+        if (typeof cov !== "string" || !DAF_ID_PATTERN.test(cov)) {
+          issues.push({
+            path: `coveredDafIds[${i}]`,
+            code: "INVALID_COVERED_DAF_FORMAT",
+            message: `Invalid coveredDafIds[${i}] value "${String(cov ?? "")}".`,
+          });
+        } else if (tractateExists && !isValidDafIdForTractate(tractateId as string, cov)) {
+          issues.push({
+            path: `coveredDafIds[${i}]`,
+            code: "COVERED_DAF_OUT_OF_RANGE",
+            message: `coveredDafIds[${i}] "${cov}" is out of range for tractate "${tractateId as string}".`,
+          });
+        }
+      }
+    }
+  }
+
   const source = input["source"];
   if (source !== undefined) {
     if (!isPlainRecord(source)) {

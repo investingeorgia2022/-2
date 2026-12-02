@@ -37,7 +37,7 @@ import {
   type RashiFocusSegment,
 } from '../utils/vilnaPdfReadingTools';
 import { DafSearchPanel } from './DafSearchPanel';
-import type { DafSearchHit } from '../utils/dafSearch';
+import { searchDaf, type DafSearchHit } from '../utils/dafSearch';
 import { shouldJoinSplitWordRuns } from '../utils/splitWordRuns';
 import {
   translateToGeorgianLive,
@@ -219,6 +219,7 @@ interface VilnaPdfInteractiveViewerProps {
   gemaraBoldActive?: boolean;
   enableRashiFocusMode?: boolean;
   enableCommentaryJumpSpotlight?: boolean;
+  enableDhInteractionDimming?: boolean;
   focusedRashiSegmentId?: string | null;
   onChangeFocusedRashiSegment?: (seg: { segmentId: string; labelHe: string } | null) => void;
   audioSyncHighlightHotspotIds?: ReadonlySet<string> | null;
@@ -987,8 +988,8 @@ function extractHotspotsFromTextContent(
   const vpW = Math.max(1, viewport.width);
   const vpH = Math.max(1, viewport.height);
   const initialRuns: RawPdfRun[] = [];
-  const stopMarks: Array<{ leftPct: number; rightPct: number; baselinePct: number; mark: '.' | ':' }> = [];
-  const quoteMarks: Array<{ leftPct: number; rightPct: number; baselinePct: number; mark: '"' | "'" }> = [];
+  const stopMarks: PdfStopMark[] = [];
+  const quoteMarks: PdfQuoteMark[] = [];
   const isSiddurPdf = dafData.tractateId.startsWith('Siddur_');
   const isChumashPdf = dafData.tractateId.startsWith('Chumash_');
 
@@ -1024,27 +1025,44 @@ function extractHotspotsFromTextContent(
     // Quote marks are kept briefly: they reveal abbreviations (ב"ח) and are dropped in Step 1.
     const isQuoteOnly = /^["'״׳`]+$/.test(str);
     const transform = rawItem.transform as number[] | undefined;
+    const markPdfH =
+      transform && transform.length >= 6
+        ? Math.hypot(Number(transform[2]) || 0, Number(transform[3]) || 0) || Number(rawItem.height) || 10
+        : 10;
+    const isMarkInMargin = (left: number, right: number) => {
+      if (isSiddurPdf || isChumashPdf) return false;
+      const nx = normalizeVilnaX((left + right) / 2, marginGutters);
+      return nx < 14.0 || nx > 80.2;
+    };
     // Separate quote runs (ר' / ק"ש in Mac-Hebrew scans): remember them so the word they follow
     // keeps its abbreviation mark for dibbur-hamatchil matching.
     if (isQuoteOnly && transform && transform.length >= 6) {
       const [qx1, qy] = viewport.convertToViewportPoint(Number(transform[4]) || 0, Number(transform[5]) || 0);
       const [qx2] = viewport.convertToViewportPoint((Number(transform[4]) || 0) + Math.max(1, Number(rawItem.width) || 2), Number(transform[5]) || 0);
+      const qLeft = (Math.min(qx1, qx2) / vpW) * 100;
+      const qRight = (Math.max(qx1, qx2) / vpW) * 100;
       quoteMarks.push({
-        leftPct: (Math.min(qx1, qx2) / vpW) * 100,
-        rightPct: (Math.max(qx1, qx2) / vpW) * 100,
+        leftPct: qLeft,
+        rightPct: qRight,
         baselinePct: (qy / vpH) * 100,
         mark: /["״]/.test(str) || str.length > 1 ? '"' : "'",
+        pdfH: markPdfH,
+        isMargin: isMarkInMargin(qLeft, qRight),
       });
     }
     // Standalone "." / ":" runs end a dibbur hamatchil; remember where they sit before dropping them.
     if (str && /^[.:'"״׳\s]+$/.test(str) && /[.:]/.test(str) && transform && transform.length >= 6) {
       const [sx1, sy] = viewport.convertToViewportPoint(Number(transform[4]) || 0, Number(transform[5]) || 0);
       const [sx2] = viewport.convertToViewportPoint((Number(transform[4]) || 0) + Math.max(1, Number(rawItem.width) || 2), Number(transform[5]) || 0);
+      const sLeft = (Math.min(sx1, sx2) / vpW) * 100;
+      const sRight = (Math.max(sx1, sx2) / vpW) * 100;
       stopMarks.push({
-        leftPct: (Math.min(sx1, sx2) / vpW) * 100,
-        rightPct: (Math.max(sx1, sx2) / vpW) * 100,
+        leftPct: sLeft,
+        rightPct: sRight,
         baselinePct: (sy / vpH) * 100,
         mark: str.includes(':') ? ':' : '.',
+        pdfH: markPdfH,
+        isMargin: isMarkInMargin(sLeft, sRight),
       });
     }
     // Accept Hebrew letters, digits (for Torah Or 1..9), and parentheses/brackets (for (א), [א])
@@ -1927,17 +1945,57 @@ function extractHotspotsFromTextContent(
     });
   }
 
-  // Attach printed "." / ":" (separate PDF runs) to the commentary word they follow (RTL: on its left).
-  const usedStopMarks = new Set<(typeof stopMarks)[number]>();
+  attachPdfPunctuationMarks(hotspots, stopMarks, quoteMarks);
+
+  return getIndependentMarkerBoxes(hotspots);
+}
+
+export interface PdfStopMark {
+  leftPct: number;
+  rightPct: number;
+  baselinePct: number;
+  mark: '.' | ':';
+  pdfH?: number;
+  isMargin?: boolean;
+}
+
+export interface PdfQuoteMark {
+  leftPct: number;
+  rightPct: number;
+  baselinePct: number;
+  mark: '"' | "'";
+  pdfH?: number;
+  isMargin?: boolean;
+}
+
+function isSmallNoteMarkForCommentary(markPdfH: number | undefined, hotspotGlyphH: number | undefined): boolean {
+  return typeof markPdfH === 'number' && typeof hotspotGlyphH === 'number' && markPdfH <= 8.5 && hotspotGlyphH >= 9.5;
+}
+
+/**
+ * Attaches printed "." / ":" stop marks and standalone quote marks to extracted PDF hotspots.
+ * Keeps margin punctuation and tiny footnote marks isolated from Rashi/Tosafot words so
+ * side-margin periods never cross blank gutters and prematurely truncate a dibbur hamatchil.
+ */
+export function attachPdfPunctuationMarks(
+  hotspots: VilnaPdfHotspot[],
+  stopMarks: PdfStopMark[],
+  quoteMarks: PdfQuoteMark[]
+): void {
+  const usedStopMarks = new Set<PdfStopMark>();
   for (const h of hotspots) {
     if (h.section !== 'rashi' && h.section !== 'tosafot' && h.marginCommType !== 'gilyon-hashas') continue;
+    if (h.isSmallMarker) continue;
     if (/[.:]["'״׳]?$/.test(h.word.trim())) {
       h.stopAfter = /:["'״׳]?$/.test(h.word.trim()) ? ':' : '.';
       continue;
     }
+    const isGilyon = h.marginCommType === 'gilyon-hashas' || h.section === 'margin';
     const bottom = h.topPct + h.heightPct;
     const mark = stopMarks.find(
       (m) =>
+        (typeof m.isMargin !== 'boolean' || (isGilyon ? m.isMargin : !m.isMargin)) &&
+        !isSmallNoteMarkForCommentary(m.pdfH, h.glyphH) &&
         m.rightPct >= h.leftPct - 1.1 &&
         m.rightPct <= h.leftPct + 0.5 &&
         m.baselinePct <= bottom + h.heightPct * 0.35 &&
@@ -1953,10 +2011,12 @@ function extractHotspotsFromTextContent(
   // the next line opens a new dibbur hamatchil.
   for (const m of stopMarks) {
     if (usedStopMarks.has(m)) continue;
+    if (m.isMargin) continue;
     let best: VilnaPdfHotspot | null = null;
     let bestGap = Infinity;
     for (const h of hotspots) {
       if ((h.section !== 'rashi' && h.section !== 'tosafot') || h.isSmallMarker || h.stopAfter) continue;
+      if (isSmallNoteMarkForCommentary(m.pdfH, h.glyphH)) continue;
       const bottom = h.topPct + h.heightPct;
       if (m.baselinePct > bottom + h.heightPct * 0.35 || m.baselinePct < h.topPct + h.heightPct * 0.3) continue;
       const gap = h.leftPct - m.rightPct;
@@ -1964,14 +2024,14 @@ function extractHotspotsFromTextContent(
       if (gap < bestGap) { bestGap = gap; best = h; }
     }
     if (!best) continue;
-    // Only the line's last word may own a distant mark: no other word may sit between them.
+    // Only the line's last word may own a distant mark: no other word or margin token may sit between them.
+    const bestBottom = best.topPct + best.heightPct;
     const between = hotspots.some(
       (o) =>
         o !== best &&
-        o.section === best!.section &&
-        o.rowId === best!.rowId &&
+        (o.rowId === best!.rowId || (o.topPct <= bestBottom && o.topPct + o.heightPct >= best!.topPct)) &&
         o.leftPct + o.widthPct > m.rightPct &&
-        o.leftPct + o.widthPct <= best!.leftPct + 0.2
+        o.leftPct < best!.leftPct + 0.2
     );
     if (!between) best.stopAfter = m.mark;
   }
@@ -1979,10 +2039,12 @@ function extractHotspotsFromTextContent(
   // Attach separate quote runs to the word they follow (RTL: on its left): ר' / ק"ש stay abbreviations.
   // Each quote belongs to the one word whose left edge it touches most closely.
   for (const m of quoteMarks) {
+    if (m.isMargin) continue;
     let best: VilnaPdfHotspot | null = null;
     let bestGap = Infinity;
     for (const h of hotspots) {
       if (h.section === 'margin' || h.section === 'header' || h.isSmallMarker) continue;
+      if (isSmallNoteMarkForCommentary(m.pdfH, h.glyphH)) continue;
       if (/["'״׳]/.test(h.word)) continue;
       const bottom = h.topPct + h.heightPct;
       if (m.baselinePct > bottom + h.heightPct * 0.35 || m.baselinePct < h.topPct + h.heightPct * 0.2) continue;
@@ -1993,8 +2055,6 @@ function extractHotspotsFromTextContent(
     }
     if (best) best.quoteAfter = m.mark;
   }
-
-  return getIndependentMarkerBoxes(hotspots);
 }
 
 export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps> = ({
@@ -2033,6 +2093,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   gemaraBoldActive = false,
   enableRashiFocusMode = false,
   enableCommentaryJumpSpotlight = false,
+  enableDhInteractionDimming = false,
   focusedRashiSegmentId = null,
   onChangeFocusedRashiSegment,
   audioSyncHighlightHotspotIds = null,
@@ -2057,6 +2118,17 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   const isAmudBet = dafData.dafId.endsWith('b');
   const isSiddurPdf = dafData.tractateId.startsWith('Siddur_');
   const lastAudioScrollIdRef = useRef<string | null>(null);
+  const pendingShasFocusRef = useRef<{
+    requestId: string;
+    tractateId: string;
+    dafId: string;
+    section: string;
+    phrase: string;
+    focusCommentary?: boolean;
+    activatedAt: number;
+  } | null>(null);
+  const processedShasFocusIdsRef = useRef<Set<string>>(new Set());
+  const [shasFocusTick, setShasFocusTick] = useState(0);
 
   useEffect(() => {
     onHotspotsExtracted?.(hotspots);
@@ -2926,10 +2998,10 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
   }, [dafKey]);
 
   useEffect(() => {
-    if (!enableCommentaryJumpSpotlight) {
+    if (!enableCommentaryJumpSpotlight && !enableDhInteractionDimming) {
       setJumpSpotlightSegment(null);
     }
-  }, [enableCommentaryJumpSpotlight]);
+  }, [enableCommentaryJumpSpotlight, enableDhInteractionDimming]);
 
   // Restore exact PDF row / word range when returning from a cited source via the Return button
   const lastRestoredSeqRef = useRef<number>(0);
@@ -4039,13 +4111,29 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       const dhText = hotspots.filter((x) => link.dhIds.includes(x.id)).map((x) => x.word).join(' ');
       setSelectedRange(null);
       setShowRangeHandles(false);
-      if (fromMain && enableCommentaryJumpSpotlight) {
+      if (fromMain && (enableCommentaryJumpSpotlight || enableDhInteractionDimming)) {
         const commSeg = findCommentarySegmentForHotspot(
           focusTargets[0]?.id || link.dhIds[0],
           hotspots,
           link.commentator
         );
         setJumpSpotlightSegment(commSeg);
+      } else if (!fromMain && enableDhInteractionDimming) {
+        const mainSpots = targets.filter((t) => !t.isSmallMarker);
+        const mainBoxes = mergeSpotsIntoRowBoxes(mainSpots);
+        if (mainBoxes.length > 0) {
+          setJumpSpotlightSegment({
+            segmentId: `dh-main-jump-${link.key}`,
+            spotIds: new Set(mainSpots.map((s) => s.id)),
+            lineBoxes: mainBoxes,
+            labelHe: mainSpots.map((s) => s.word).join(' '),
+          });
+        } else {
+          setJumpSpotlightSegment(null);
+        }
+        if (focusedRashiSegmentId && onChangeFocusedRashiSegment) {
+          onChangeFocusedRashiSegment(null);
+        }
       } else {
         setJumpSpotlightSegment(null);
         if (!fromMain && focusedRashiSegmentId && onChangeFocusedRashiSegment) {
@@ -4087,7 +4175,7 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
       });
       return true;
     },
-    [dibburLinks, hotspots, citationHotspotIdsSet, enableCommentaryJumpSpotlight, focusedRashiSegmentId, onChangeFocusedRashiSegment]
+    [dibburLinks, hotspots, citationHotspotIdsSet, enableCommentaryJumpSpotlight, enableDhInteractionDimming, focusedRashiSegmentId, onChangeFocusedRashiSegment]
   );
 
   // Search result: same glow and settle-then-scroll path as a dibbur-hamatchil jump.
@@ -4126,6 +4214,103 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
     },
     [hotspots]
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onShasSearchFocus = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          requestId?: string;
+          tractateId?: string;
+          dafId?: string;
+          section?: string;
+          phrase?: string;
+          focusCommentary?: boolean;
+          activatedAt?: number;
+        }>
+      ).detail;
+      if (!detail || !detail.tractateId || !detail.dafId || !detail.phrase) return;
+      const reqId = detail.requestId || `${detail.tractateId}:${detail.dafId}:${detail.phrase}`;
+      if (processedShasFocusIdsRef.current.has(reqId)) return;
+      pendingShasFocusRef.current = {
+        requestId: reqId,
+        tractateId: detail.tractateId,
+        dafId: detail.dafId,
+        section: detail.section || 'gemara',
+        phrase: detail.phrase,
+        focusCommentary: Boolean(detail.focusCommentary),
+        activatedAt: detail.activatedAt || Date.now(),
+      };
+      setShasFocusTick((n) => n + 1);
+    };
+
+    window.addEventListener('talmud-shas-search-focus', onShasSearchFocus);
+    return () => {
+      window.removeEventListener('talmud-shas-search-focus', onShasSearchFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    const req = pendingShasFocusRef.current;
+    if (!req || hotspots.length === 0) return;
+    if (req.tractateId !== dafData.tractateId || req.dafId !== dafData.dafId) return;
+    if (Date.now() - req.activatedAt > 20000) {
+      pendingShasFocusRef.current = null;
+      return;
+    }
+    if (processedShasFocusIdsRef.current.has(req.requestId)) {
+      pendingShasFocusRef.current = null;
+      return;
+    }
+
+    const words = req.phrase.trim().split(/\s+/).filter(Boolean);
+    const candidateQueries = [req.phrase.trim()];
+    if (words.length > 3) candidateQueries.push(words.slice(0, 3).join(' '));
+    if (words.length > 2) candidateQueries.push(words.slice(0, 2).join(' '));
+
+    let hits: DafSearchHit[] = [];
+    for (const q of candidateQueries) {
+      if (q.length < 2) continue;
+      hits = searchDaf(hotspots, q);
+      if (hits.length > 0) break;
+    }
+
+    processedShasFocusIdsRef.current.add(req.requestId);
+    pendingShasFocusRef.current = null;
+    if (hits.length === 0) return;
+
+    const bestHit =
+      hits.find((h) => h.section === req.section) ||
+      ((req.section === 'mishnah' || req.section === 'gemara')
+        ? hits.find((h) => h.section === 'mishnah' || h.section === 'gemara')
+        : undefined) ||
+      hits[0];
+
+    if (!bestHit) return;
+    jumpToSearchHit(bestHit);
+
+    if (
+      req.focusCommentary &&
+      (req.section === 'rashi' || req.section === 'tosafot') &&
+      bestHit.ids[0]
+    ) {
+      const commSeg = findCommentarySegmentForHotspot(bestHit.ids[0], hotspots, req.section);
+      if (commSeg) {
+        setJumpSpotlightSegment(commSeg);
+        onChangeFocusedRashiSegment?.({
+          segmentId: commSeg.segmentId,
+          labelHe: commSeg.labelHe,
+        });
+      }
+    }
+  }, [
+    hotspots,
+    dafData.tractateId,
+    dafData.dafId,
+    shasFocusTick,
+    jumpToSearchHit,
+    onChangeFocusedRashiSegment,
+  ]);
 
   // A dibbur-hamatchil destination glows for a few seconds, then fades by itself.
   useEffect(() => {
@@ -6281,7 +6466,27 @@ export const VilnaPdfInteractiveViewer: React.FC<VilnaPdfInteractiveViewerProps>
                       return;
                     }
                     if (!isNavTap && !isQuickHl && !shouldFocusRashiFirst && !showRangeHandles && jumpToDibbur(h, e.clientX, (e.currentTarget as HTMLElement).getBoundingClientRect())) return;
+                    const tapRole = dibburLinks.roles.get(tapSpot.id);
+                    const isCommentaryDhTap =
+                      (tapSpot.section === 'rashi' || tapSpot.section === 'tosafot') &&
+                      Boolean(tapRole?.rashi || tapRole?.tosafot || tapRole?.hachiGarsinan);
+                    const dhCommSegToSpotlight =
+                      !isNavTap &&
+                      !isQuickHl &&
+                      !shouldFocusRashiFirst &&
+                      !showRangeHandles &&
+                      enableDhInteractionDimming &&
+                      isCommentaryDhTap
+                        ? findCommentarySegmentForHotspot(
+                            tapSpot.id,
+                            hotspots,
+                            tapSpot.section as 'rashi' | 'tosafot'
+                          )
+                        : null;
                     handleWordClick(e, tapIdx);
+                    if (dhCommSegToSpotlight) {
+                      setJumpSpotlightSegment(dhCommSegToSpotlight);
+                    }
                   }}
                   style={{
                     left: `${h.leftPct}%`,

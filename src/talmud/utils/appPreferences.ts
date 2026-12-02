@@ -21,6 +21,7 @@ export function loadAppSettings(): AppSettings {
     enableGemaraBoldToggle: saved.enableGemaraBoldToggle ?? false,
     enableRashiFocusMode: saved.enableRashiFocusMode ?? false,
     enableCommentaryJumpSpotlight: saved.enableCommentaryJumpSpotlight ?? false,
+    enableDhInteractionDimming: saved.enableDhInteractionDimming ?? false,
     enableKacunaAutoSpeak: saved.enableKacunaAutoSpeak ?? false,
   };
 }

@@ -410,4 +410,182 @@ describe("DafAudioSyncPanel", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("supports cross-daf lessons starting on previous amud (2a -> 2b) with uninterrupted playback and auto page-turns", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-cross-daf");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+
+    const hotspots2a: SyncHotspotLike[] = ["דאמר", "רב", "אשי", "תחילה"].map((word, idx) => ({
+      id: `h2a-${idx}`,
+      word,
+      cleanWord: word,
+      section: "gemara",
+      rowId: "gemara-2a-0",
+      leftPct: 80 - idx * 8,
+      topPct: 16,
+      widthPct: 6,
+      heightPct: 2.2,
+      lineTextHe: "דאמר רב אשי תחילה",
+    }));
+
+    const hotspots2b: SyncHotspotLike[] = ["מכדי", "מסקנא", "הלכתא", "היא"].map((word, idx) => ({
+      id: `h2b-${idx}`,
+      word,
+      cleanWord: word,
+      section: "gemara",
+      rowId: "gemara-2b-0",
+      leftPct: 80 - idx * 8,
+      topPct: 18,
+      widthPct: 6,
+      heightPct: 2.2,
+      lineTextHe: "מכדי מסקנא הלכתא היא",
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          transcript: "דאמר רב אשי תחילה ... מכדי מסקנא הלכתא היא",
+          segments: [
+            {
+              id: "cross-1",
+              startMs: 0,
+              endMs: 4000,
+              textHe: "דאמר רב אשי תחילה",
+              dafId: "2a",
+            },
+            {
+              id: "cross-2",
+              startMs: 4000,
+              endMs: 8000,
+              textHe: "מכדי מסקנא הלכתא היא",
+              dafId: "2b",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const navSpy = vi.fn();
+    const activeChanges: Array<{ ids: string[]; segId: string | null }> = [];
+    const onActiveChange = (ids: ReadonlySet<string>, segId: string | null) => {
+      activeChanges.push({ ids: Array.from(ids), segId });
+    };
+
+    const { rerender } = render(
+      <DafAudioSyncPanel
+        tractateId="Berakhot"
+        dafId="2b"
+        tractateNameKa="ბერახოთი"
+        dafMarkHe="ב׳ ע״ב"
+        isDark={false}
+        hotspots={hotspots2b}
+        dafExcerptHe="מכדי מסקנא הלכתא היא"
+        prevDafId="2a"
+        prevDafExcerptHe="דאמר רב אשי תחילה"
+        onNavigateToDaf={navSpy}
+        onClose={vi.fn()}
+        onActiveHighlightChange={onActiveChange}
+        onAutoScrollChange={vi.fn()}
+        onRegisterSeekHandler={vi.fn()}
+      />,
+    );
+
+    const fileInput = document.body.querySelector(
+      'input[type="file"][accept="audio/*"]',
+    ) as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File([new Uint8Array([1, 2, 3])], "shiur-2ab.mp3", { type: "audio/mp3" })] },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /ინსტრუმენტები/i }));
+    fireEvent.click(screen.getByRole("button", { name: /AI სინქი/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/talmud/audio-sync-transcribe",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"prevDafId":"2a"'),
+        }),
+      );
+      expect(screen.getByTestId("multi-daf-coverage-badge")).toHaveTextContent("2a → 2b");
+    });
+
+    // Press Play while on 2b with t=0 inside seg-1 (2a): automatically flips back to 2a
+    fireEvent.click(screen.getByRole("button", { name: /დაკვრა/i }));
+    await waitFor(() => {
+      expect(navSpy).toHaveBeenCalledWith("2a");
+    });
+
+    // Parent flips displayed daf to 2a without unmounting panel: audio keeps playing and highlights 2a words!
+    rerender(
+      <DafAudioSyncPanel
+        tractateId="Berakhot"
+        dafId="2a"
+        tractateNameKa="ბერახოთი"
+        dafMarkHe="ב׳ ע״א"
+        isDark={false}
+        hotspots={hotspots2a}
+        dafExcerptHe="דאמר רב אשי תחילה"
+        onNavigateToDaf={navSpy}
+        onClose={vi.fn()}
+        onActiveHighlightChange={onActiveChange}
+        onAutoScrollChange={vi.fn()}
+        onRegisterSeekHandler={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const latest = activeChanges[activeChanges.length - 1];
+      expect(latest?.segId).toBe("cross-1");
+      expect(latest?.ids).toEqual(["h2a-0", "h2a-1", "h2a-2", "h2a-3"]);
+    });
+
+    // Advance playback into cross-2 (2b): auto page-turn advances forward to 2b!
+    const audioEl = document.body.querySelector("audio") as HTMLAudioElement;
+    Object.defineProperty(audioEl, "currentTime", { value: 5, writable: true, configurable: true });
+    fireEvent.timeUpdate(audioEl);
+
+    await waitFor(() => {
+      expect(navSpy).toHaveBeenCalledWith("2b");
+    });
+
+    rerender(
+      <DafAudioSyncPanel
+        tractateId="Berakhot"
+        dafId="2b"
+        tractateNameKa="ბერახოთი"
+        dafMarkHe="ב׳ ע״ב"
+        isDark={false}
+        hotspots={hotspots2b}
+        dafExcerptHe="מכדי מסקנא הלכתא היא"
+        prevDafId="2a"
+        prevDafExcerptHe="דאמר רב אשי תחילה"
+        onNavigateToDaf={navSpy}
+        onClose={vi.fn()}
+        onActiveHighlightChange={onActiveChange}
+        onAutoScrollChange={vi.fn()}
+        onRegisterSeekHandler={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const latest = activeChanges[activeChanges.length - 1];
+      expect(latest?.segId).toBe("cross-2");
+      expect(latest?.ids).toEqual(["h2b-0", "h2b-1", "h2b-2", "h2b-3"]);
+    });
+
+    // Clicking segment 1 row seeks back to 0ms and returns page to 2a
+    const seg1Btn = screen.getByRole("button", { name: /דאמר רב אשי תחילה/i });
+    fireEvent.click(seg1Btn);
+    await waitFor(() => {
+      expect(navSpy).toHaveBeenLastCalledWith("2a");
+    });
+
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
 });

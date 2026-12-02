@@ -1,7 +1,7 @@
 import type { AudioSyncMap, AudioSyncSegment, SyncHotspotLike } from "./audioSyncTypes";
 import { assertValidAudioSyncMap } from "./audioSyncValidation";
 import { findApproximatePhraseMatch, type AlignerSegmentInput } from "./gemaraPhraseAligner";
-import { resolveSyncHotspots } from "./syncAnchorResolver";
+import { resolveSyncHotspots } from "./audioSyncResolver";
 
 const DB_NAME = "talmud-audio-sync-db";
 const DB_VERSION = 1;
@@ -570,6 +570,7 @@ export interface AudioSyncResolutionSummary {
 export function resolveSegmentsWithApproximateFallback(
   map: AudioSyncMap,
   hotspots: readonly SyncHotspotLike[],
+  activeDisplayDafId?: string,
 ): AudioSyncResolutionSummary {
   const bySegment = new Map<string, string[]>();
   const matchKindBySegment = new Map<string, SegmentMatchKind>();
@@ -587,10 +588,22 @@ export function resolveSegmentsWithApproximateFallback(
     };
   }
 
+  const displayDafId = (activeDisplayDafId ?? map.dafId).trim().toLowerCase();
   let softReadingCursor = 0;
 
   for (const seg of map.segments) {
-    if (seg.dafTransition && seg.anchors.length === 0) {
+    const segDafId = (seg.dafId ?? map.dafId).trim().toLowerCase();
+    if (segDafId !== displayDafId) {
+      bySegment.set(seg.id, []);
+      matchKindBySegment.set(seg.id, "unmatched");
+      continue;
+    }
+
+    if (
+      seg.dafTransition &&
+      seg.anchors.length === 0 &&
+      (seg.diagnostics?.includes("daf-transition") || seg.textHe.trim().length === 0)
+    ) {
       bySegment.set(seg.id, []);
       matchKindBySegment.set(seg.id, "unmatched");
       continue;
@@ -601,7 +614,7 @@ export function resolveSegmentsWithApproximateFallback(
     );
 
     if (seg.anchors.length > 0) {
-      const strictRes = resolveSyncHotspots(hotspots, seg);
+      const strictRes = resolveSyncHotspots(hotspots, seg, { currentDafId: displayDafId });
       if (strictRes.hotspotIds.length > 0) {
         bySegment.set(seg.id, strictRes.hotspotIds);
         const kind: SegmentMatchKind = wasApproxAligned ? "approximate" : "exact";
@@ -619,6 +632,7 @@ export function resolveSegmentsWithApproximateFallback(
       const approxAnchorRes = resolveSyncHotspots(hotspots, seg, {
         approximate: true,
         preferredOrderHint: softReadingCursor,
+        currentDafId: displayDafId,
       });
       if (approxAnchorRes.hotspotIds.length > 0) {
         bySegment.set(seg.id, approxAnchorRes.hotspotIds);
@@ -668,8 +682,9 @@ export function resolveSegmentsWithApproximateFallback(
 export function resolveAllSegmentsToHotspots(
   map: AudioSyncMap,
   hotspots: readonly SyncHotspotLike[],
+  activeDisplayDafId?: string,
 ): Map<string, string[]> {
-  return resolveSegmentsWithApproximateFallback(map, hotspots).bySegment;
+  return resolveSegmentsWithApproximateFallback(map, hotspots, activeDisplayDafId).bySegment;
 }
 
 /**

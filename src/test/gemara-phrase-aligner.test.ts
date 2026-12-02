@@ -3,11 +3,14 @@ import type { SyncHotspotLike } from "../talmud/utils/audioSyncTypes";
 import { validateAudioSyncMap } from "../talmud/utils/audioSyncValidation";
 import {
   alignGemaraSegments,
+  alignMultiDafGemaraSegments,
   detectDafTransition,
   findApproximatePhraseMatch,
+  getPreviousDafId,
   matchGemaraPhrase,
   type AlignerSegmentInput,
 } from "../talmud/utils/gemaraPhraseAligner";
+import { resolveSegmentsWithApproximateFallback } from "../talmud/utils/audioSyncStorage";
 
 /**
  * @synthetic-fixture
@@ -383,5 +386,46 @@ describe("gemaraPhraseAligner (synthetic fixtures)", () => {
       0,
     );
     expect(rescued?.hotspotIds).toEqual(["w-1-3", "w-1-4"]);
+  });
+
+  it("16. partitions cross-amud lessons (prevDaf -> currentDaf) and isolates highlights by displayed dafId", () => {
+    expect(getPreviousDafId("7b")).toBe("7a");
+    expect(getPreviousDafId("7a")).toBe("6b");
+    expect(getPreviousDafId("2a")).toBeNull();
+
+    const hotspots7a = makeWords(["דאמר", "רבה", "מנין", "להאי", "מילתא"], "gemara", 0, "p7a");
+    const hotspots7b = makeWords(["שמע", "מינה", "הלכתא", "כוותיה"], "gemara", 0, "c7b");
+
+    const run = alignMultiDafGemaraSegments({
+      tractateId: "Berakhot",
+      currentDafId: "7b",
+      currentHotspots: hotspots7b,
+      currentExcerptHe: "שמע מינה הלכתא כוותיה",
+      prevDafId: "7a",
+      prevExcerptHe: "דאמר רבה מנין להאי מילתא",
+      segments: [
+        { id: "seg-1", startMs: 0, endMs: 4000, textHe: "דאמר רבה מנין להאי מילתא" },
+        { id: "seg-2", startMs: 4000, endMs: 8000, textHe: "שמע מינה הלכתא כוותיה" },
+      ],
+    });
+
+    expect(run.map.dafId).toBe("7b");
+    expect(run.map.prevDafId).toBe("7a");
+    expect(run.map.coveredDafIds).toEqual(["7a", "7b"]);
+    expect(run.map.segments[0]?.dafId).toBe("7a");
+    expect(run.map.segments[1]?.dafId).toBe("7b");
+    expect(run.map.segments[1]?.dafTransition).toMatchObject({
+      fromDafId: "7a",
+      toDafId: "7b",
+    });
+
+    // When 7b is displayed, only seg-2 resolves; when 7a is displayed, seg-1 resolves on 7a hotspots!
+    const res7b = resolveSegmentsWithApproximateFallback(run.map, hotspots7b, "7b");
+    expect(res7b.bySegment.get("seg-1")).toEqual([]);
+    expect(res7b.bySegment.get("seg-2")?.length).toBe(4);
+
+    const res7a = resolveSegmentsWithApproximateFallback(run.map, hotspots7a, "7a");
+    expect(res7a.bySegment.get("seg-1")).toEqual(["p7a-0-0", "p7a-0-1", "p7a-0-2", "p7a-0-3", "p7a-0-4"]);
+    expect(res7a.bySegment.get("seg-2")).toEqual([]);
   });
 });

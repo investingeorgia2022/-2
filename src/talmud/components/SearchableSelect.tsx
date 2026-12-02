@@ -1,7 +1,7 @@
 // @ts-nocheck
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDown, Search, Check, X, Plus, UserPlus } from 'lucide-react';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 
@@ -14,6 +14,7 @@ export interface SelectOption {
 
 interface SearchableSelectProps {
   label?: string;
+  ariaLabel?: string;
   options: SelectOption[];
   value: string;
   onChange: (value: string) => void;
@@ -23,7 +24,7 @@ interface SearchableSelectProps {
   className?: string;
   compact?: boolean;
   wrapLabels?: boolean;
-  variant?: 'classic' | 'modern';
+  variant?: 'classic' | 'modern' | 'crystal';
   allowCustomValue?: boolean;
   customValueLabel?: string;
   onAddNewToDb?: (newValue: string) => void;
@@ -33,6 +34,7 @@ interface SearchableSelectProps {
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   label,
+  ariaLabel,
   options,
   value,
   onChange,
@@ -51,6 +53,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const reduceMotion = useReducedMotion();
+  const isCrystal = variant === 'crystal';
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -171,11 +175,20 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         setOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('touchstart', handleClickOutside, { passive: true });
+    document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
     };
   }, [open]);
 
@@ -192,14 +205,18 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             {open && (
               <motion.div
                 ref={dropdownRef}
+                role="listbox"
+                aria-label={ariaLabel || label || placeholder}
                 data-wrap-labels={wrapLabels ? 'true' : undefined}
                 data-searchable-select-portal="true"
+                data-crystal-variant={isCrystal ? 'true' : undefined}
+                data-crystal-dark={isCrystal ? (isDark ? 'true' : 'false') : undefined}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
-                initial={{ opacity: 0, y: -10, scale: 0.96, rotateX: -6 }}
-                animate={{ opacity: 1, y: 0, scale: 1, rotateX: 0 }}
-                exit={{ opacity: 0, y: -8, scale: 0.97 }}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }}
+                animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                   position: 'fixed',
                   top: `${menuPosition.top}px`,
@@ -208,37 +225,46 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   maxHeight: `${menuPosition.maxHeight}px`,
                   zIndex: 100000,
                 }}
-                className={`rounded-2xl flex flex-col overflow-hidden border-2 shadow-2xl backdrop-blur-xl ${
-                  theme === 'celestial-slate'
-                    ? 'bg-[#F4F8FC]/98 border-[#BED4EB] text-[#1E293B] shadow-[0_16px_40px_rgba(30,58,95,0.18)]'
-                    : isDark
-                      ? 'bg-[#1F150E]/98 border-[#C49A6C]/70 text-[#FAF5EB]'
-                      : 'bg-[#FAF5EB]/98 border-[#8B5A2B]/70 text-[#1A0F07]'
+                className={`rounded-2xl flex flex-col overflow-hidden backdrop-blur-xl ${
+                  isCrystal
+                    ? `${isDark ? 'dark ' : ''}crystal-window-shell border-[1.5px]!`
+                    : theme === 'celestial-slate'
+                      ? 'border-2 shadow-2xl bg-[#F4F8FC]/98 border-[#BED4EB] text-[#1E293B] shadow-[0_16px_40px_rgba(30,58,95,0.18)]'
+                      : isDark
+                        ? 'border-2 shadow-2xl bg-[#1F150E]/98 border-[#C49A6C]/70 text-[#FAF5EB]'
+                        : 'border-2 shadow-2xl bg-[#FAF5EB]/98 border-[#8B5A2B]/70 text-[#1A0F07]'
                 }`}
               >
                 {/* Live Filter / Free-Type Input inside the Dropdown */}
                 <div
-                  className={`p-2.5 border-b flex items-center gap-1.5 shrink-0 ${
-                    theme === 'celestial-slate'
-                      ? 'border-[#BED4EB] bg-[#E2EDF8]'
-                      : isDark
-                        ? 'border-[#5C3A21] bg-[#2A1D14]'
-                        : 'border-[#D4C3A3] bg-[#EFE3CF]'
+                  className={`p-2 border-b flex items-center gap-1.5 shrink-0 ${
+                    isCrystal
+                      ? 'crystal-window-header px-2.5 py-2'
+                      : theme === 'celestial-slate'
+                        ? 'border-[#BED4EB] bg-[#E2EDF8]'
+                        : isDark
+                          ? 'border-[#5C3A21] bg-[#2A1D14]'
+                          : 'border-[#D4C3A3] bg-[#EFE3CF]'
                   }`}
                 >
                   <Search
                     className={`w-3.5 h-3.5 shrink-0 ml-1 ${
-                      theme === 'celestial-slate'
-                        ? 'text-sky-600'
-                        : isDark
-                          ? 'text-[#C49A6C]'
-                          : 'text-[#8B5A2B]'
+                      isCrystal
+                        ? isDark
+                          ? 'text-amber-300'
+                          : 'text-sky-700'
+                        : theme === 'celestial-slate'
+                          ? 'text-sky-600'
+                          : isDark
+                            ? 'text-[#C49A6C]'
+                            : 'text-[#8B5A2B]'
                     }`}
                   />
                   <input
                     ref={inputRef}
                     type="text"
                     autoFocus={false}
+                    data-crystal-input={isCrystal ? 'true' : undefined}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -252,12 +278,20 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                       }
                     }}
                     placeholder={searchPlaceholder}
-                    className={`w-full bg-transparent text-xs font-semibold focus:outline-none ${
-                      theme === 'celestial-slate'
-                        ? 'text-[#1E293B] placeholder-slate-400'
-                        : isDark
-                          ? 'text-[#FAF5EB] placeholder-[#A89278]'
-                          : 'text-[#1A0F07] placeholder-[#786149]'
+                    className={`w-full text-xs font-semibold focus:outline-none ${
+                      isCrystal
+                        ? `!bg-transparent !border-0 ${
+                            isDark
+                              ? '!text-slate-100 placeholder:!text-sky-200/55'
+                              : '!text-[#0F294A] placeholder:!text-slate-500'
+                          }`
+                        : `bg-transparent ${
+                            theme === 'celestial-slate'
+                              ? 'text-[#1E293B] placeholder-slate-400'
+                              : isDark
+                                ? 'text-[#FAF5EB] placeholder-[#A89278]'
+                                : 'text-[#1A0F07] placeholder-[#786149]'
+                          }`
                     }`}
                   />
                   {query && (
@@ -366,7 +400,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   {filtered.length === 0 && !allowCustomValue && !onAddNewToDb ? (
                     <div
                       className={`p-3.5 text-xs text-center font-bold ${
-                        isDark ? 'text-[#C49A6C]' : 'text-[#8B5A2B]'
+                        isCrystal
+                          ? isDark
+                            ? 'text-sky-200/80'
+                            : 'text-[#0F294A]/70'
+                          : isDark
+                            ? 'text-[#C49A6C]'
+                            : 'text-[#8B5A2B]'
                       }`}
                     >
                       შედეგი ვერ მოიძებნა
@@ -378,21 +418,31 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                         <button
                           key={opt.value}
                           type="button"
+                          role="option"
+                          aria-selected={isSelected}
                           data-raw-btn="true"
                           data-selected={isSelected ? 'true' : undefined}
                           onClick={(e) => handleSelectOption(opt.value, e)}
                           className={`w-full px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 text-xs transition-all duration-150 cursor-pointer select-none border ${
                             isSelected
-                              ? theme === 'celestial-slate'
-                                ? 'bg-[#0284C7] text-white font-black border-[#0284C7] shadow-sm'
-                                : isDark
-                                  ? 'bg-[#5C3A21] text-[#FAF5EB] font-black border-[#C49A6C] shadow-sm'
-                                  : 'bg-[#E5D2B3] text-[#1A0F07] font-black border-[#8B5A2B] shadow-sm'
-                              : theme === 'celestial-slate'
-                                ? 'hover:bg-[#E0EFFC] text-[#1E293B] border-transparent'
-                                : isDark
-                                  ? 'hover:bg-[#2F2016] text-[#FAF5EB] border-transparent'
-                                  : 'hover:bg-[#F2E5D0] text-[#1A0F07] border-transparent'
+                              ? isCrystal
+                                ? isDark
+                                  ? 'bg-gradient-to-r from-amber-400/95 to-amber-600/95 text-[#09182D] font-black border-amber-300 shadow-sm'
+                                  : 'bg-gradient-to-r from-sky-500 to-sky-700 text-white font-black border-sky-600 shadow-sm'
+                                : theme === 'celestial-slate'
+                                  ? 'bg-[#0284C7] text-white font-black border-[#0284C7] shadow-sm'
+                                  : isDark
+                                    ? 'bg-[#5C3A21] text-[#FAF5EB] font-black border-[#C49A6C] shadow-sm'
+                                    : 'bg-[#E5D2B3] text-[#1A0F07] font-black border-[#8B5A2B] shadow-sm'
+                              : isCrystal
+                                ? isDark
+                                  ? 'hover:bg-sky-400/12 text-slate-100 border-transparent'
+                                  : 'hover:bg-sky-500/12 text-[#0F294A] border-transparent'
+                                : theme === 'celestial-slate'
+                                  ? 'hover:bg-[#E0EFFC] text-[#1E293B] border-transparent'
+                                  : isDark
+                                    ? 'hover:bg-[#2F2016] text-[#FAF5EB] border-transparent'
+                                    : 'hover:bg-[#F2E5D0] text-[#1A0F07] border-transparent'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -401,13 +451,21 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                                 <span
                                   dir="rtl"
                                   className={`font-serif font-black px-1.5 py-0.5 rounded-md text-[11px] whitespace-nowrap shrink-0 border ${
-                                    theme === 'celestial-slate'
+                                    isCrystal
                                       ? isSelected
-                                        ? 'bg-white/20 text-white border-white/30'
-                                        : 'bg-[#E0EFFC] text-[#0369A1] border-[#BAE6FD]'
-                                      : isDark
-                                        ? 'bg-black/25 text-amber-300 border-[#C49A6C]/40'
-                                        : 'bg-white/50 text-[#6B4226] border-[#8B5A2B]/40'
+                                        ? isDark
+                                          ? 'bg-[#09182D]/20 text-[#09182D] border-[#09182D]/25'
+                                          : 'bg-white/20 text-white border-white/30'
+                                        : isDark
+                                          ? 'bg-[#081529]/75 text-amber-300 border-amber-300/35'
+                                          : 'bg-white/75 text-sky-800 border-sky-300/70'
+                                      : theme === 'celestial-slate'
+                                        ? isSelected
+                                          ? 'bg-white/20 text-white border-white/30'
+                                          : 'bg-[#E0EFFC] text-[#0369A1] border-[#BAE6FD]'
+                                        : isDark
+                                          ? 'bg-black/25 text-amber-300 border-[#C49A6C]/40'
+                                          : 'bg-white/50 text-[#6B4226] border-[#8B5A2B]/40'
                                   }`}
                                 >
                                   {opt.badgeHe}
@@ -418,13 +476,21 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                             {opt.sublabel && (
                               <div
                                 className={`text-[10.5px] ${wrapLabels ? 'whitespace-normal' : 'truncate'} mt-0.5 ${
-                                  theme === 'celestial-slate'
+                                  isCrystal
                                     ? isSelected
-                                      ? 'text-sky-100'
-                                      : 'text-slate-500'
-                                    : isDark
-                                      ? 'text-[#C49A6C]/80'
-                                      : 'text-[#7D5531]'
+                                      ? isDark
+                                        ? 'text-[#09182D]/80'
+                                        : 'text-sky-100'
+                                      : isDark
+                                        ? 'text-sky-200/70'
+                                        : 'text-slate-600'
+                                    : theme === 'celestial-slate'
+                                      ? isSelected
+                                        ? 'text-sky-100'
+                                        : 'text-slate-500'
+                                      : isDark
+                                        ? 'text-[#C49A6C]/80'
+                                        : 'text-[#7D5531]'
                                 }`}
                               >
                                 {opt.sublabel}
@@ -434,11 +500,15 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                           {isSelected && (
                             <Check
                               className={`w-4 h-4 shrink-0 ${
-                                theme === 'celestial-slate'
-                                  ? 'text-white'
-                                  : isDark
-                                    ? 'text-amber-300'
-                                    : 'text-[#6B4226]'
+                                isCrystal
+                                  ? isDark
+                                    ? 'text-[#09182D]'
+                                    : 'text-white'
+                                  : theme === 'celestial-slate'
+                                    ? 'text-white'
+                                    : isDark
+                                      ? 'text-amber-300'
+                                      : 'text-[#6B4226]'
                               }`}
                             />
                           )}
@@ -459,11 +529,15 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
       {label && (
         <span
           className={`block text-[11px] sm:text-xs font-bold tracking-tight mb-1 truncate ${
-            theme === 'celestial-slate'
-              ? 'text-slate-800 font-extrabold'
-              : isDark
-                ? 'text-[#F5E8D8] font-bold'
-                : 'text-[#2D1B0F] font-black'
+            isCrystal
+              ? isDark
+                ? 'text-sky-100/90'
+                : 'text-[#0F294A]'
+              : theme === 'celestial-slate'
+                ? 'text-slate-800 font-extrabold'
+                : isDark
+                  ? 'text-[#F5E8D8] font-bold'
+                  : 'text-[#2D1B0F] font-black'
           }`}
         >
           {label}
@@ -475,23 +549,32 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         type="button"
         data-raw-btn="true"
         data-flat-btn="true"
-        aria-label={label || placeholder}
+        aria-label={ariaLabel || label || placeholder}
+        aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={`w-full flex items-center justify-between gap-1.5 text-left rounded-xl border transition-all duration-150 cursor-pointer shadow-xs ${
-          compact ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-xs sm:text-sm'
+        className={`w-full flex items-center justify-between gap-1.5 text-left rounded-xl transition-all duration-150 cursor-pointer ${
+          compact ? 'min-h-[40px] px-2.5 py-1.5 text-xs' : 'min-h-[42px] px-3 py-2 text-xs sm:text-sm'
         } ${
-          theme === 'celestial-slate'
+          isCrystal
             ? open
-              ? 'bg-white border-sky-500 text-[#1E293B] ring-2 ring-sky-400/20 shadow-sm'
-              : 'bg-white/95 hover:bg-[#F0F6FC] border-[#BED4EB] text-[#1E293B]'
-            : open
               ? isDark
-                ? 'bg-[#291C14] border-[#8A633F] text-[#FAF5EB] ring-2 ring-[#8A633F]/25'
-                : 'bg-[#FAF5EC] border-[#8B5A2B] text-[#1E130A] ring-2 ring-[#8B5A2B]/20 shadow-xs'
+                ? 'crystal-window-trough text-amber-100 ring-2 ring-amber-400/45 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                : 'crystal-window-trough text-[#0F294A] ring-2 ring-sky-500/35 shadow-sm'
               : isDark
-                ? 'bg-[#231811] hover:bg-[#2C1F16] border-[#443021] text-[#FAF5EB]'
-                : 'bg-[#FAF5EC] hover:bg-[#F3EBDD] border-[#D4C3AC] text-[#1E130A]'
+                ? 'crystal-window-trough text-slate-100 hover:brightness-110'
+                : 'crystal-window-trough text-[#0F294A] hover:brightness-[0.98]'
+            : theme === 'celestial-slate'
+              ? open
+                ? 'border bg-white border-sky-500 text-[#1E293B] ring-2 ring-sky-400/20 shadow-sm'
+                : 'border bg-white/95 hover:bg-[#F0F6FC] border-[#BED4EB] text-[#1E293B] shadow-xs'
+              : open
+                ? isDark
+                  ? 'border bg-[#291C14] border-[#8A633F] text-[#FAF5EB] ring-2 ring-[#8A633F]/25'
+                  : 'border bg-[#FAF5EC] border-[#8B5A2B] text-[#1E130A] ring-2 ring-[#8B5A2B]/20 shadow-xs'
+                : isDark
+                  ? 'border bg-[#231811] hover:bg-[#2C1F16] border-[#443021] text-[#FAF5EB] shadow-xs'
+                  : 'border bg-[#FAF5EC] hover:bg-[#F3EBDD] border-[#D4C3AC] text-[#1E130A] shadow-xs'
         }`}
       >
         <div className={wrapLabels ? 'flex flex-col items-start gap-1 min-w-0 flex-1' : 'flex items-center justify-between gap-1.5 min-w-0 flex-1'}>
@@ -501,12 +584,16 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
           {selectedOption?.badgeHe && (
             <span
               dir="rtl"
-              className={`font-serif font-black text-[11px] shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded ${
-                theme === 'celestial-slate'
-                  ? 'text-[#0369A1] bg-[#E0EFFC] border border-[#BAE6FD]'
-                  : isDark
-                    ? 'text-[#F5D296] bg-[#342217] border border-[#523725]'
-                    : 'text-[#6D3F1B] bg-[#EFE4D2] border border-[#DFCBB5]'
+              className={`font-serif font-black text-[11px] shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded border ${
+                isCrystal
+                  ? isDark
+                    ? 'text-amber-300 bg-[#081529]/75 border-amber-300/35'
+                    : 'text-sky-800 bg-white/80 border-sky-300/75'
+                  : theme === 'celestial-slate'
+                    ? 'text-[#0369A1] bg-[#E0EFFC] border-[#BAE6FD]'
+                    : isDark
+                      ? 'text-[#F5D296] bg-[#342217] border-[#523725]'
+                      : 'text-[#6D3F1B] bg-[#EFE4D2] border-[#DFCBB5]'
               }`}
             >
               {selectedOption.badgeHe}
@@ -514,12 +601,16 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
           )}
         </div>
         <ChevronDown
-          className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-            theme === 'celestial-slate'
-              ? 'text-sky-600'
-              : isDark
-                ? 'text-[#C49A6C]'
-                : 'text-[#8B5A2B]'
+          className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+            isCrystal
+              ? isDark
+                ? 'text-amber-300'
+                : 'text-sky-700'
+              : theme === 'celestial-slate'
+                ? 'text-sky-600'
+                : isDark
+                  ? 'text-[#C49A6C]'
+                  : 'text-[#8B5A2B]'
           } ${open ? 'rotate-180' : ''}`}
         />
       </button>

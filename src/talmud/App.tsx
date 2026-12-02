@@ -103,6 +103,9 @@ import { ClassicTalmudDaf } from './components/ClassicTalmudDaf';
 import { WordSentencePopover } from './components/WordSentencePopover';
 import { SmartStudyPanels } from './components/SmartStudyPanels';
 import { VoiceAndAiNavModal } from './components/VoiceAndAiNavModal';
+import { ShasSearchModal } from './components/ShasSearchModal';
+import type { ShasJumpOptions, ShasSearchResultItem } from './types/shasSearch';
+import { SHAS_SECTION_LABELS } from './utils/shasSearchEngine';
 import { SettingsModal, LANGUAGE_OPTIONS } from './components/SettingsModal';
 import { ExportProjectModal } from './components/ExportProjectModal';
 import { CascadingTalmudMishnahSelectorModal } from './components/CascadingTalmudMishnahSelectorModal';
@@ -892,7 +895,7 @@ export function App() {
   const lastBottomNavClickRef = useRef<number>(0);
   const [voiceAiModalState, setVoiceAiModalState] = useState<{
     isOpen: boolean;
-    initialTab: 'voice' | 'ai';
+    initialTab: 'voice' | 'ai' | 'gemini' | 'shas';
   }>({ isOpen: false, initialTab: 'voice' });
   const [isOfflineLibraryModalOpen, setIsOfflineLibraryModalOpen] = useState<boolean>(false);
   useEffect(() => {
@@ -3248,6 +3251,115 @@ export function App() {
     [dafList, selectedDafId, currentTractate]
   );
 
+  const adjacentDafContextCacheRef = useRef<
+    Record<string, { dafExcerptHe: string; dafReferenceKa?: string }>
+  >({});
+
+  const handleAudioSyncNavigateToDaf = useCallback(
+    (targetDafId: string) => {
+      const clean = targetDafId.trim().toLowerCase();
+      const curIdx = dafList.indexOf(selectedDafId);
+      const nextIdx = dafList.indexOf(clean);
+      if (nextIdx < 0 || clean === selectedDafId) return;
+      setPageTurnDirection(curIdx >= 0 && nextIdx < curIdx ? -1 : 1);
+      setSelectedTarget(null);
+      setWordExplainStage('none');
+      setSearchHighlightQuery('');
+      playBookPageTurnSound();
+      setSelectedDafId(clean);
+    },
+    [dafList, selectedDafId]
+  );
+
+  const handleLoadAdjacentDafContext = useCallback(
+    async (
+      targetDafId: string
+    ): Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null> => {
+      const cleanDafId = targetDafId.trim().toLowerCase();
+      const cacheKey = `${currentTractate.id}:${cleanDafId}`;
+      const memCached = adjacentDafContextCacheRef.current[cacheKey];
+      if (memCached) return memCached;
+
+      try {
+        const offlineRec = await getDafFromOfflineStorage(currentTractate.id, cleanDafId);
+        if (offlineRec?.dafData && offlineRec.dafData.tractateId === currentTractate.id) {
+          const allSents = [
+            ...(offlineRec.dafData.mishnah || []),
+            ...(offlineRec.dafData.gemara || []),
+          ];
+          const excerptHe = allSents
+            .map((s) => s.hebrewText || s.hebrew)
+            .filter(Boolean)
+            .join('\n')
+            .slice(0, 10_000);
+          const refKa = allSents
+            .map((s, idx) => {
+              const he = (s.hebrewText || s.hebrew || '').trim();
+              const ka = (s.translationKa || s.explanationKa || '').trim();
+              if (!he && !ka) return '';
+              const tag = s.source === 'mishnah' ? 'მიშნა' : 'გემარა';
+              return ka ? `[${idx + 1} • ${tag}] ${he}\n→ ${ka}` : `[${idx + 1} • ${tag}] ${he}`;
+            })
+            .filter(Boolean)
+            .join('\n')
+            .slice(0, 12_000);
+          if (excerptHe) {
+            const payload = { dafExcerptHe: excerptHe, dafReferenceKa: refKa || undefined };
+            adjacentDafContextCacheRef.current[cacheKey] = payload;
+            return payload;
+          }
+        }
+      } catch {
+        // Fallback to network / curated
+      }
+
+      try {
+        const resp = await fetch(
+          `https://www.sefaria.org/api/texts/${encodeURIComponent(
+            `${currentTractate.id}.${cleanDafId}`
+          )}?commentary=0&context=0`
+        );
+        if (resp.ok) {
+          const j = await resp.json();
+          const hSegs = flattenSefariaTextArray(j.he);
+          const eSegs = flattenSefariaTextArray(j.text);
+          if (hSegs.length > 0) {
+            const excerptHe = hSegs.join('\n').slice(0, 10_000);
+            const refKa = hSegs
+              .map((he, idx) =>
+                eSegs[idx] ? `[${idx + 1}] ${he}\n→ ${eSegs[idx]}` : `[${idx + 1}] ${he}`
+              )
+              .join('\n')
+              .slice(0, 12_000);
+            const payload = { dafExcerptHe: excerptHe, dafReferenceKa: refKa || undefined };
+            adjacentDafContextCacheRef.current[cacheKey] = payload;
+            return payload;
+          }
+        }
+      } catch {
+        // Fallback to curated/dynamic
+      }
+
+      const base = getCuratedOrDynamicDaf(
+        currentTractate.id,
+        cleanDafId,
+        currentTractate.nameHe,
+        currentTractate.nameKa
+      );
+      const fallbackSents = [...(base.mishnah || []), ...(base.gemara || [])];
+      const fallbackHe = fallbackSents
+        .map((s) => s.hebrewText || s.hebrew)
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 10_000);
+      if (!fallbackHe) return null;
+      const fallbackPayload = { dafExcerptHe: fallbackHe };
+      adjacentDafContextCacheRef.current[cacheKey] = fallbackPayload;
+      return fallbackPayload;
+    },
+    [currentTractate.id, currentTractate.nameHe, currentTractate.nameKa]
+  );
+
   const handleAddNote = (noteText: string) => {
     if (!selectedTarget) return;
     const newNote: ScholarNote = {
@@ -3427,6 +3539,67 @@ export function App() {
     },
     [currentTractate]
   );
+
+  const handleNavigateFromShasSearch = useCallback(
+    (item: ShasSearchResultItem, options?: ShasJumpOptions) => {
+      const sectionMeta = SHAS_SECTION_LABELS[item.section];
+      const targetPhrase = (item.matchedPhraseHe || item.plainSnippetHe || '').trim();
+      handleNavigateFromVoiceOrAi(
+        item.tractateId,
+        item.dafId,
+        sectionMeta?.domSectionId,
+        targetPhrase
+      );
+
+      if (typeof window === 'undefined') return;
+      const requestId = `shas-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const focusDetail = {
+        requestId,
+        tractateId: item.tractateId,
+        dafId: item.dafId,
+        section: item.section,
+        phrase: targetPhrase,
+        focusCommentary: Boolean(options?.focusCommentary),
+        activatedAt: Date.now(),
+      };
+      window.dispatchEvent(new CustomEvent('talmud-shas-search-focus', { detail: focusDetail }));
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('talmud-shas-search-focus', { detail: focusDetail })
+        );
+      }, 280);
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('talmud-shas-commentary-focus', {
+            detail: {
+              tractateId: item.tractateId,
+              dafId: item.dafId,
+              section: item.section,
+              phrase: targetPhrase,
+              focusCommentary: Boolean(options?.focusCommentary),
+            },
+          })
+        );
+      }, 120);
+    },
+    [handleNavigateFromVoiceOrAi]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onNavigateReq = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{ item?: ShasSearchResultItem; options?: ShasJumpOptions }>
+      ).detail;
+      if (detail?.item) {
+        handleNavigateFromShasSearch(detail.item, detail.options);
+      }
+    };
+    window.addEventListener('talmud-shas-navigate-request', onNavigateReq);
+    return () => {
+      window.removeEventListener('talmud-shas-navigate-request', onNavigateReq);
+    };
+  }, [handleNavigateFromShasSearch]);
 
   const activeLangObj =
     LANGUAGE_OPTIONS.find((l) => l.id === uiLang) || LANGUAGE_OPTIONS[0];
@@ -3864,6 +4037,19 @@ export function App() {
               <HeartHandshake className="w-4 h-4 stroke-[2.2]" />
             </AnimatedGlobeIconWrapper>
           </button>
+
+          {/* 3c) Direct Shas-wide Text Search Modal */}
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('talmud-open-shas-search'))}
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all duration-300 cursor-pointer shrink-0 shadow-xs bg-white hover:bg-[#FAF4EC] dark:bg-[#152338] dark:hover:bg-[#203656] border-[#DECAB3] dark:border-[#253D63] text-amber-800 dark:text-amber-300"
+            title="მთელ შასში ძიება — მიშნა, გემარა, რაში, თოსაფოთი (Ctrl+Shift+F)"
+            aria-label="მთელ შასში ძიება"
+          >
+            <AnimatedGlobeIconWrapper duration={6}>
+              <Search className="w-4 h-4 stroke-[2.2]" />
+            </AnimatedGlobeIconWrapper>
+          </button>
         </div>
 
         {/* Fixed day/night switch — seated inside deep recessed 3D golden-rimmed glass sphere socket */}
@@ -4270,6 +4456,9 @@ export function App() {
             enableGemaraBoldToggle={Boolean(settings.enableGemaraBoldToggle)}
             enableRashiFocusMode={Boolean(settings.enableRashiFocusMode)}
             enableCommentaryJumpSpotlight={Boolean(settings.enableCommentaryJumpSpotlight)}
+            enableDhInteractionDimming={Boolean(settings.enableDhInteractionDimming)}
+            onLoadAdjacentDafContext={handleLoadAdjacentDafContext}
+            onNavigateToAudioSyncDaf={handleAudioSyncNavigateToDaf}
             belowDafStudyCenter={
               showBelowDaf ? (
                 <SmartStudyPanels
@@ -4302,6 +4491,7 @@ export function App() {
                     });
                     handleNavigateFromVoiceOrAi(trId, dId);
                   }}
+                  onNavigateFromShas={handleNavigateFromShasSearch}
                   isCollapsed={!showBelowDaf || isStudyCenterCollapsed}
                   onToggleCollapse={() => {
                     if (!showBelowDaf) {
@@ -4986,6 +5176,22 @@ export function App() {
                     >
                       <AnimatedGlobeIconWrapper duration={5.5}>
                         <Sparkles className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      </AnimatedGlobeIconWrapper>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      data-flat-btn="true"
+                      onClick={() =>
+                        window.dispatchEvent(new CustomEvent('talmud-open-shas-search'))
+                      }
+                      className="w-9 h-9 rounded-xl bg-white/90 dark:bg-stone-800/85 hover:bg-amber-500/15 border border-stone-300/70 dark:border-white/10 text-stone-800 dark:text-stone-200 flex items-center justify-center cursor-pointer transition-all shrink-0 shadow-xs active:scale-95"
+                      title="მთელ შასში ძიება — მიშნა, გემარა, რაში, თოსაფოთი (Ctrl+Shift+F)"
+                      aria-label="მთელ შასში ძიება"
+                    >
+                      <AnimatedGlobeIconWrapper duration={5.5}>
+                        <Search className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
                       </AnimatedGlobeIconWrapper>
                     </button>
 
@@ -5837,6 +6043,7 @@ export function App() {
         initialTab={voiceAiModalState.initialTab}
         onClose={() => setVoiceAiModalState((prev) => ({ ...prev, isOpen: false }))}
         onNavigateToDaf={handleNavigateFromVoiceOrAi}
+        onNavigateFromShas={handleNavigateFromShasSearch}
         onNavigateToRealm={(realmId, bookId, chapter, highlightQuery) => {
           setSearchHighlightQuery(highlightQuery ? highlightQuery.trim() : '');
           handleNavigateRealmOrTalmud(realmId as SacredRealmId, bookId, chapter);
@@ -5990,6 +6197,13 @@ export function App() {
 
       {/* SUBTLE CELEBRATORY CONFETTI ANIMATION WHEN A DAF IS MARKED COMPLETED */}
       <DafCompletionConfetti />
+
+      {/* FULL SHAS-WIDE TEXT SEARCH MODAL (MISHNAH · GEMARA · RASHI · TOSAFOT) */}
+      <ShasSearchModal
+        currentDafData={dafData}
+        isDark={isDark}
+        onJumpToResult={handleNavigateFromShasSearch}
+      />
     </div>
   );
 }

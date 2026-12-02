@@ -21,4 +21,9 @@ describe('saved study preferences', () => {
     localStorage.setItem('talmud_app_settings_v2', JSON.stringify({ enableCommentaryJumpSpotlight: true }));
     expect(loadAppSettings().enableCommentaryJumpSpotlight).toBe(true);
   });
+  it('defaults enableDhInteractionDimming to false and retains explicit true', () => {
+    expect(loadAppSettings().enableDhInteractionDimming).toBe(false);
+    localStorage.setItem('talmud_app_settings_v2', JSON.stringify({ enableDhInteractionDimming: true }));
+    expect(loadAppSettings().enableDhInteractionDimming).toBe(true);
+  });
 });
