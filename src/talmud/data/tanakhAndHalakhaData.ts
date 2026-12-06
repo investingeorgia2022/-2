@@ -20,7 +20,8 @@ export type SacredRealmId =
   | 'daily-halakhot'
   | 'sephardic-halakha'
   | 'blessings'
-  | 'calendar';
+  | 'calendar'
+  | 'sefaria-ka';
 
 export interface SacredRealmMeta {
   id: SacredRealmId;
@@ -191,6 +192,18 @@ export const SACRED_REALMS: SacredRealmMeta[] = [
     continentLat: -20,
     continentLon: 324,
     badgeHe: 'לוח שנה',
+  },
+  {
+    id: 'sefaria-ka',
+    titleKa: 'სეფარია (ქართული ბიბლიოთეკა)',
+    titleHe: 'ספריא • הספרייה היהודית בגאורגית',
+    subtitleKa:
+      'Sefaria-ს სრული ციფრული ბიბლიოთეკა: თანახი, მიშნა, თალმუდი, მიდრაში, ჰალახა, კაბალა, ძიება და წყაროების ფურცლები',
+    category: 'tanakh',
+    accentColor: '#0EA5E9',
+    continentLat: 16,
+    continentLon: 288,
+    badgeHe: 'ספריא',
   },
 ];
 
@@ -800,6 +813,20 @@ export const REALM_COLUMN_CONFIGS: Record<SacredRealmId, SacredDafColumnConfig> 
     leftHeaderHe: 'אירועים',
     bottomLeftHeaderKa: 'თორა',
     bottomLeftHeaderHe: 'תורה',
+    bottomRightHeaderKa: 'ჰალახა',
+    bottomRightHeaderHe: 'הלכה',
+  },
+  'sefaria-ka': {
+    rightHeaderKa: 'კომენტარები',
+    rightHeaderHe: 'מפרשים',
+    centerTopHeaderKa: 'წყარო',
+    centerTopHeaderHe: 'מקור',
+    centerMainHeaderKa: 'სეფარია საქართველო',
+    centerMainHeaderHe: 'ספריא',
+    leftHeaderKa: 'კავშირები',
+    leftHeaderHe: 'קישורים',
+    bottomLeftHeaderKa: 'მიდრაში',
+    bottomLeftHeaderHe: 'מדרש',
     bottomRightHeaderKa: 'ჰალახა',
     bottomRightHeaderHe: 'הלכה',
   },

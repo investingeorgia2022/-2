@@ -1038,6 +1038,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     checked: Boolean(settings.enableCommentaryJumpSpotlight),
                   },
                   {
+                    key: 'enableInPlaceCommentaryPopup' as const,
+                    title: 'კომენტარის ადგილზე ფანჯარა (გადასვლის გარეშე)',
+                    desc: 'ჩართვისას რაშიზე, თოსაფოთზე ან ნიშნულებზე დაჭერით გვერდზე გადასვლის ნაცვად ადგილზევე გაიხსნება ფაქიზი ფანჯარა ტექსტითა და სკანით',
+                    icon: <BookOpen className="w-4 h-4 text-amber-500 shrink-0" />,
+                    checked: Boolean(settings.enableInPlaceCommentaryPopup),
+                  },
+                  {
                     key: 'enableDhInteractionDimming' as const,
                     title: 'რაშისა და თოსაფოთის დიბურ ჰამათხილის ინტერაქცია',
                     desc: 'რაშის ან თოსაფოთის დიბურ ჰამათხილზე შეხებისას ან გემარიდან გადასვლისას გამუქდება თუ არა დანარჩენი დაფი',

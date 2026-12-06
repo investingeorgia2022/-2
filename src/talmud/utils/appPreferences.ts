@@ -22,6 +22,7 @@ export function loadAppSettings(): AppSettings {
     enableRashiFocusMode: saved.enableRashiFocusMode ?? false,
     enableCommentaryJumpSpotlight: saved.enableCommentaryJumpSpotlight ?? false,
     enableDhInteractionDimming: saved.enableDhInteractionDimming ?? false,
+    enableInPlaceCommentaryPopup: saved.enableInPlaceCommentaryPopup ?? false,
     enableKacunaAutoSpeak: saved.enableKacunaAutoSpeak ?? false,
   };
 }

@@ -99,9 +99,10 @@ const REALM_ICON_MAP: Record<SacredRealmId, React.ReactNode> = {
   "sephardic-halakha": <Award className="w-4 h-4 text-amber-200" />,
   calendar: <Calendar className="w-4 h-4 text-sky-200" />,
   blessings: <HeartHandshake className="w-4 h-4 text-rose-200" />,
+  "sefaria-ka": <Library className="w-4 h-4 text-sky-200" />,
 };
 
-const QUICK_REALM_IDS = new Set<SacredRealmId>(["talmud", "daily-halakhot", "calendar", "siddur"]);
+const QUICK_REALM_IDS = new Set<SacredRealmId>(["sefaria-ka", "talmud", "daily-halakhot", "calendar", "siddur"]);
 const SILK_EASE = [0.22, 1, 0.36, 1] as const;
 
 export const GalacticMainMenuModal: React.FC<GalacticMainMenuModalProps> = ({

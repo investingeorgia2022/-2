@@ -1,18 +1,24 @@
 // @ts-nocheck
-import React, { useState, useMemo, useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Layers,
   Scale,
   Search,
   Maximize2,
+  Minimize2,
   Trash2,
-  Link2,
-  ChevronRight,
   ChevronDown,
-  BookOpen,
-  ArrowUpRight,
+  ChevronUp,
+  MessageSquare,
+  MessageSquarePlus,
+  Reply,
+  Pencil,
+  Check,
+  X,
   CornerUpLeft,
+  RotateCcw,
+  BookOpen,
 } from 'lucide-react';
 import {
   DafPageData,
@@ -25,7 +31,7 @@ import { SearchableSelect, SelectOption } from './SearchableSelect';
 import { VoiceSearchMicButton } from './VoiceSearchMicButton';
 import { PoskimHalachaMasterGrid } from './PoskimHalachaMasterGrid';
 import { TosafotDeepLinkRef } from './TalmudModals';
-import { WindowsWindowControls, CrystalDiamondJumpButton } from './WindowsWindowControls';
+import { CrystalDiamondJumpButton } from './WindowsWindowControls';
 import {
   containsLatinButNoGeorgian,
   translateToGeorgianLive,
@@ -39,7 +45,19 @@ interface TalmudBelowDafSectionsProps {
   tractateNameKa: string;
   isDark: boolean;
   notes: ScholarNote[];
+  onAddDafNote?: (sectionLabel: string, noteText: string) => void;
+  onUpdateNote?: (id: string, noteText: string, sectionLabel?: string) => void;
   onDeleteNote: (id: string) => void;
+  onAddNoteReply?: (noteId: string, replyText: string) => void;
+  onUpdateNoteReply?: (noteId: string, replyId: string, replyText: string) => void;
+  onDeleteNoteReply?: (noteId: string, replyId: string) => void;
+  currentUserName?: string;
+  onNavigateToTractateDaf?: (
+    tractateId: string,
+    dafId: string,
+    sectionId?: string,
+    highlightQuery?: string
+  ) => void;
   onOpenAddNoteModal: () => void;
   onOpenSectionFullscreen: (
     id: string,
@@ -126,6 +144,17 @@ const HEBREW_INDEX_LETTERS = [
   'טז',
 ];
 
+const COMMENT_SECTION_TARGETS = [
+  { value: 'მთლიანი დაფი (כל הדף)', labelKa: 'მთლიანი დაფი' },
+  { value: 'მიშნა (משנה)', labelKa: 'მიშნა' },
+  { value: 'გემარა (גמרא)', labelKa: 'გემარა' },
+  { value: 'რაში (רש״י)', labelKa: 'რაში' },
+  { value: 'თოსაფოთი (תוספות)', labelKa: 'თოსაფოთი' },
+] as const;
+
+const LONG_NOTE_CHAR_LIMIT = 360;
+const LONG_COMMENTARY_CHAR_LIMIT = 680;
+
 export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = React.memo(({
   dafData,
   effectiveRashi,
@@ -134,12 +163,18 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   tractateNameKa,
   isDark,
   notes,
+  onAddDafNote,
+  onUpdateNote,
   onDeleteNote,
+  onAddNoteReply,
+  onUpdateNoteReply,
+  onDeleteNoteReply,
+  currentUserName,
+  onNavigateToTractateDaf,
   onOpenAddNoteModal,
   onOpenSectionFullscreen,
   makeInteractiveSentence,
   renderInlineInteractiveWords,
-  extractTosafotCitations,
   onTriggerTosafotDeepLink,
   onShowTosafotCitationTooltip,
   onHideTosafotCitationTooltip,
@@ -152,22 +187,45 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   onOpenWordNote,
   fontScaleRatio = 1,
 }) => {
+  const prefersReducedMotion = useReducedMotion();
+
+  // --- Personal Comments Panel State ---
+  const [notesScope, setNotesScope] = useState<'daf' | 'all'>('daf');
+  const [composerOpen, setComposerOpen] = useState<boolean>(false);
+  const [composerSection, setComposerSection] = useState<string>(COMMENT_SECTION_TARGETS[0].value);
+  const [composerText, setComposerText] = useState<string>('');
+  const [composerError, setComposerError] = useState<string>('');
+  const [statusFeedback, setStatusFeedback] = useState<string>('');
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingNoteText, setEditingNoteText] = useState<string>('');
+  const [editingNoteSection, setEditingNoteSection] = useState<string>('');
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [expandedLongNotes, setExpandedLongNotes] = useState<Record<string, boolean>>({});
+
+  // Reply thread state
+  const [replyingToNoteId, setReplyingToNoteId] = useState<string | null>(null);
+  const [replyDraftText, setReplyDraftText] = useState<string>('');
+  const [editingReplyKey, setEditingReplyKey] = useState<string | null>(null);
+  const [editingReplyText, setEditingReplyText] = useState<string>('');
+  const [confirmDeleteReplyKey, setConfirmDeleteReplyKey] = useState<string | null>(null);
+
+  // --- Poskim & Commentaries Explorer State ---
   const [showPoskimGridOnDaf, setShowPoskimGridOnDaf] = useState<boolean>(false);
   const [selectedCommentator, setSelectedCommentator] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [commentarySearch, setCommentarySearch] = useState<string>('');
   const [visibleCommCount, setVisibleCommCount] = useState<number>(24);
   const [commGeorgianMap, setCommGeorgianMap] = useState<Record<string, string>>({});
+  const requestedTranslationIdsRef = useRef<Set<string>>(new Set());
 
-  // Section tab filter inside #daf-section-sefaria-all: 'all' | 'tosafot' | 'rashi' | 'other'
   const [activeExplorerTab, setActiveExplorerTab] = useState<
     'all' | 'tosafot' | 'rashi' | 'other'
   >('all');
-
-  // Track which individual entries are collapsed (by default entries are expanded; user can smoothly collapse/expand any entry or all entries)
   const [collapsedEntryIds, setCollapsedEntryIds] = useState<Record<string, boolean>>({});
+  const [expandedLongEntries, setExpandedLongEntries] = useState<Record<string, boolean>>({});
 
-  // Breadcrumb navigation history so user can see the jump trail and jump back to the exact origin card/scroll position
   const [breadcrumbHistory, setBreadcrumbHistory] = useState<
     Array<{
       fromTractateId: string;
@@ -182,7 +240,6 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
     }>
   >([]);
 
-  // Requirement 1 & 4: Track which blue citation text was tapped so the translucent diamond jump button appears
   const [activeTappedCiteKey, setActiveTappedCiteKey] = useState<string | null>(null);
   const [activeTappedCiteRect, setActiveTappedCiteRect] = useState<{
     left: number;
@@ -195,6 +252,126 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
   const [minimizedMainPanels, setMinimizedMainPanels] = useState<Record<string, boolean>>({});
   const [maximizedMainPanel, setMaximizedMainPanel] = useState<string | null>(null);
 
+  const showTemporaryFeedback = (msg: string) => {
+    setStatusFeedback(msg);
+  };
+
+  useEffect(() => {
+    if (!statusFeedback) return;
+    const t = window.setTimeout(() => setStatusFeedback(''), 2600);
+    return () => window.clearTimeout(t);
+  }, [statusFeedback]);
+
+  // Reset per-daf filter & translation tracking when switching dapim
+  useEffect(() => {
+    setVisibleCommCount(24);
+    setSelectedCommentator('all');
+    setSelectedCategory('all');
+    setCommentarySearch('');
+    setConfirmDeleteNoteId(null);
+    setConfirmDeleteReplyKey(null);
+  }, [dafData.tractateId, dafData.dafId]);
+
+  // --- Derived Personal Comments ---
+  const currentDafNotes = useMemo(
+    () =>
+      notes.filter(
+        (n) => n.tractateId === dafData.tractateId && n.dafId === dafData.dafId
+      ),
+    [notes, dafData.tractateId, dafData.dafId]
+  );
+
+  const visibleNotes = useMemo(
+    () => (notesScope === 'daf' ? currentDafNotes : notes),
+    [notesScope, currentDafNotes, notes]
+  );
+
+  const handleSubmitNewComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = composerText.trim();
+    if (!trimmed) {
+      setComposerError('გთხოვთ შეიყვანოთ კომენტარის ტექსტი.');
+      composerInputRef.current?.focus();
+      return;
+    }
+    setComposerError('');
+    if (onAddDafNote) {
+      onAddDafNote(composerSection, trimmed);
+      setComposerText('');
+      setComposerOpen(false);
+      showTemporaryFeedback('კომენტარი შეინახა');
+    } else {
+      onOpenAddNoteModal();
+    }
+  };
+
+  const handleStartEditNote = (note: ScholarNote) => {
+    setEditingNoteId(note.id);
+    setEditingNoteText(note.noteText);
+    setEditingNoteSection(note.word);
+    setConfirmDeleteNoteId(null);
+  };
+
+  const handleSaveEditNote = (noteId: string) => {
+    const trimmed = editingNoteText.trim();
+    if (!trimmed) return;
+    onUpdateNote?.(noteId, trimmed, editingNoteSection.trim() || undefined);
+    setEditingNoteId(null);
+    setEditingNoteText('');
+    setEditingNoteSection('');
+    showTemporaryFeedback('კომენტარი განახლდა');
+  };
+
+  const handleConfirmDeleteNote = (noteId: string) => {
+    onDeleteNote(noteId);
+    setConfirmDeleteNoteId(null);
+    if (editingNoteId === noteId) setEditingNoteId(null);
+    if (replyingToNoteId === noteId) setReplyingToNoteId(null);
+    showTemporaryFeedback('კომენტარი წაიშალა');
+  };
+
+  const handleSubmitReply = (e: React.FormEvent, noteId: string) => {
+    e.preventDefault();
+    const trimmed = replyDraftText.trim();
+    if (!trimmed) return;
+    onAddNoteReply?.(noteId, trimmed);
+    setReplyDraftText('');
+    setReplyingToNoteId(null);
+    showTemporaryFeedback('პასუხი დაემატა');
+  };
+
+  const handleSaveEditReply = (noteId: string, replyId: string) => {
+    const trimmed = editingReplyText.trim();
+    if (!trimmed) return;
+    onUpdateNoteReply?.(noteId, replyId, trimmed);
+    setEditingReplyKey(null);
+    setEditingReplyText('');
+    showTemporaryFeedback('პასუხი განახლდა');
+  };
+
+  const handleConfirmDeleteReply = (noteId: string, replyId: string) => {
+    onDeleteNoteReply?.(noteId, replyId);
+    setConfirmDeleteReplyKey(null);
+    showTemporaryFeedback('პასუხი წაიშალა');
+  };
+
+  const handleJumpToNotePassage = (note: ScholarNote) => {
+    const isOtherDaf =
+      note.tractateId !== dafData.tractateId || note.dafId !== dafData.dafId;
+    if (isOtherDaf && onNavigateToTractateDaf) {
+      onNavigateToTractateDaf(note.tractateId, note.dafId);
+      return;
+    }
+    if (note.sentenceId) {
+      onSetDeepLinkedSentenceId(note.sentenceId);
+    }
+    const anchor = document.getElementById('talmud-daf-folio-anchor');
+    if (anchor) {
+      anchor.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
+  // --- Commentaries Explorer Logic ---
   const toggleEntryExpanded = (entryId: string) => {
     setCollapsedEntryIds((prev) => ({
       ...prev,
@@ -221,7 +398,6 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
     [dafData.allCommentaries]
   );
 
-  // Trigger jump-to-reference + record breadcrumb trail + open Source Daf Note Window pointing to the link
   const handleJumpToCitedReference = (
     link: TosafotDeepLinkRef,
     sourceLabelKa: string,
@@ -266,19 +442,44 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
       fromSectionId: 'daf-section-sefaria-all',
       fromSentenceId: fromSentenceId || null,
       fromElementId: fromElementId || 'daf-section-sefaria-all',
-      sourceLabelKa: `${tractateNameKa} ${dafData.dafId} • ${viaLabel}`,
+      sourceLabelKa: `${tractateNameKa} ${dafData.dafId} · ${viaLabel}`,
       sourceLabelHe: link.citeHe,
       anchorRect: resolvedAnchorRect,
     });
 
-    // Only scroll the main page if this is an internal same-daf section jump without a cited tractate/daf Note window
     if (!link.tractateId || !link.dafId) {
       setTimeout(() => {
         const dafAnchor = document.getElementById('talmud-daf-folio-anchor');
         if (dafAnchor) {
-          dafAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          dafAnchor.scrollIntoView({
+            behavior: prefersReducedMotion ? 'auto' : 'smooth',
+            block: 'start',
+          });
         }
       }, 95);
+    }
+  };
+
+  const handleReturnToBreadcrumb = () => {
+    const latest = breadcrumbHistory[0];
+    if (!latest) return;
+    setBreadcrumbHistory((prev) => prev.slice(1));
+    if (latest.fromSentenceId) {
+      onSetDeepLinkedSentenceId(latest.fromSentenceId);
+    }
+    const targetEl = latest.fromElementId
+      ? document.getElementById(latest.fromElementId)
+      : null;
+    if (targetEl) {
+      targetEl.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({
+        top: latest.fromWindowScrollY,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
     }
   };
 
@@ -299,8 +500,8 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
       {
         value: 'all',
         badgeHe: `כל המפרשים (${allCommentaries.length})`,
-        label: `ყველა კომენტატორი სეფარიადან (${allCommentaries.length} კომენტარი)`,
-        sublabel: `${list.length} სხვადასხვა კომენტატორი და წყარო ამ გვერდზე`,
+        label: `ყველა კომენტატორი (${allCommentaries.length})`,
+        sublabel: `${list.length} კომენტატორი ამ დაფზე`,
       },
       ...list.map((c) => ({
         value: c.en,
@@ -322,13 +523,13 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
       {
         value: 'Commentary',
         badgeHe: 'מפרשים',
-        label: 'კლასიკური კომენტარები (ראשונים ואחרונים)',
-        sublabel: 'რაში, თოსაფოთი, ხავრუთა, შტაინზალცი, მეირი, რაშბა, რიტბა, მაჰარშა',
+        label: 'კლასიკური კომენტარები',
+        sublabel: 'რაში, თოსაფოთი, ხავრუთა, შტაინზალცი, რაშბა, რიტბა, მაჰარშა',
       },
       {
         value: 'Halakhah',
         badgeHe: 'הלכה',
-        label: 'ჰალახა და კოდექსები (רמב״ם ושו״ע)',
+        label: 'ჰალახა და კოდექსები',
         sublabel: 'მიშნე თორა, ტური, შულხან არუხი, სმაგი',
       },
       {
@@ -340,7 +541,7 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
       {
         value: 'Reference',
         badgeHe: 'מילון',
-        label: 'ლექსიკონი და წყაროები (ג׳סטרו / מסורת הש״ס)',
+        label: 'ლექსიკონი და წყაროები',
         sublabel: 'ჯასტროუს ლექსიკონი და ტექსტოლოგიური შენიშვნები',
       },
     ],
@@ -383,15 +584,28 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
         const q = commentarySearch.trim().toLowerCase();
         const matchHe = c.he.toLowerCase().includes(q);
         const matchEn = c.en.toLowerCase().includes(q);
+        const matchKa = (commGeorgianMap[c.id] || c.translationKa || '').toLowerCase().includes(q);
         const matchComm =
           c.commentatorKa.toLowerCase().includes(q) ||
           c.commentatorHe.toLowerCase().includes(q) ||
           c.commentatorEn.toLowerCase().includes(q);
-        if (!matchHe && !matchEn && !matchComm) return false;
+        if (!matchHe && !matchEn && !matchKa && !matchComm) return false;
       }
       return true;
     });
-  }, [allCommentaries, selectedCommentator, selectedCategory, commentarySearch]);
+  }, [allCommentaries, selectedCommentator, selectedCategory, commentarySearch, commGeorgianMap]);
+
+  const hasActiveFilters =
+    commentarySearch.trim().length > 0 ||
+    selectedCommentator !== 'all' ||
+    selectedCategory !== 'all';
+
+  const handleResetFilters = () => {
+    setCommentarySearch('');
+    setSelectedCommentator('all');
+    setSelectedCategory('all');
+    setVisibleCommCount(24);
+  };
 
   const handleExpandAllEntries = () => {
     setCollapsedEntryIds({});
@@ -416,17 +630,38 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
     [collapsedEntryIds]
   );
 
+  const totalFilteredCount =
+    filteredTosafot.length + filteredRashi.length + filteredCommentaries.length;
+
+  const activeTabResultCount = useMemo(() => {
+    if (activeExplorerTab === 'tosafot') return filteredTosafot.length;
+    if (activeExplorerTab === 'rashi') return filteredRashi.length;
+    if (activeExplorerTab === 'other') return filteredCommentaries.length;
+    return totalFilteredCount;
+  }, [
+    activeExplorerTab,
+    filteredTosafot.length,
+    filteredRashi.length,
+    filteredCommentaries.length,
+    totalFilteredCount,
+  ]);
+
+  // Translate currently visible Sefaria commentaries incrementally without duplicate requests
   useEffect(() => {
     let cancelled = false;
+    const batch = filteredCommentaries.slice(0, Math.min(visibleCommCount, filteredCommentaries.length));
     (async () => {
-      for (const comm of filteredCommentaries.slice(0, 12)) {
-        if (cancelled) break;
+      let translatedInBatch = 0;
+      for (const comm of batch) {
+        if (cancelled || translatedInBatch >= 12) break;
         const rawKa = comm.translationKa || '';
         const needsTranslation =
           !rawKa ||
           containsLatinButNoGeorgian(rawKa) ||
           rawKa.includes('დააწკაპუნეთ ნებისმიერ სიტყვას');
-        if (needsTranslation && !commGeorgianMap[comm.id]) {
+        if (needsTranslation && !requestedTranslationIdsRef.current.has(comm.id)) {
+          requestedTranslationIdsRef.current.add(comm.id);
+          translatedInBatch++;
           const sourceStr = comm.en || comm.he;
           const fromLang = comm.en ? 'en' : 'iw';
           const translated = await translateToGeorgianLive(sourceStr, fromLang);
@@ -439,9 +674,9 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
     return () => {
       cancelled = true;
     };
-  }, [filteredCommentaries]);
+  }, [filteredCommentaries, visibleCommCount]);
 
-  // Helper to scan any Georgian/English/Hebrew string for Talmudic citations (like 'Taanit 5a', 'Rosh Hashanah 16a', 'Sukkah 42b', 'Berakhot 33a') and render green letters that reveal a jump button on tap
+  // Scan Georgian/English text for Talmudic citations (e.g. 'Taanit 5a') and render interactive links
   const renderTextWithInteractiveCitations = (
     rawText: string,
     sourceLabelKa: string,
@@ -516,14 +751,37 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
                 rectObj
               );
             }}
-            className="text-[#1545C8] dark:text-[#60A5FA] hover:text-[#0E3299] font-mono text-[11.5px] font-extrabold cursor-pointer transition-colors"
-            title={`1-ლი დაჭერა: გადასვლის ღილაკის ჩვენება • მე-2 დაჭერა: გადასვლა (${citeEn})`}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const rectObj = {
+                  left: rect.left,
+                  top: rect.top,
+                  right: rect.right,
+                  bottom: rect.bottom,
+                  width: rect.width,
+                  height: rect.height,
+                };
+                handleJumpToCitedReference(
+                  dl,
+                  sourceLabelKa,
+                  dibburHe,
+                  fromElementId,
+                  fromSentenceId,
+                  rectObj
+                );
+              }
+            }}
+            className="text-[#1545C8] dark:text-[#60A5FA] hover:underline font-mono text-[12px] font-bold cursor-pointer transition-colors"
+            title={`წყაროზე გადასვლა (${citeEn})`}
           >
             {part}
           </span>
           {isTapped && (
             <CrystalDiamondJumpButton
-              labelKa={`წყარო (Note): ${citeEn}`}
+              labelKa={`წყარო: ${citeEn}`}
               citeHe={dl.citeHe}
               anchorRect={activeTappedCiteRect}
               isDark={isDark}
@@ -544,125 +802,803 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
     });
   };
 
+  // --- Shared Surface Tokens (Cohesive Archival Light & Midnight Walnut Dark) ---
+  const panelSurface = isDark
+    ? 'bg-[#1D1510]/95 border-[#C49A6C]/25 text-[#F6EFE4]'
+    : 'bg-[#F7F1E3] border-[#8B5A2B]/25 text-[#22170E]';
+  const cardSurface = isDark
+    ? 'bg-[#251B14] border-[#C49A6C]/20 text-[#F6EFE4]'
+    : 'bg-[#FFFDF8] border-[#8B5A2B]/20 text-[#22170E]';
+  const subtleSurface = isDark
+    ? 'bg-[#17110C] border-[#C49A6C]/20 text-[#E8D8C3]'
+    : 'bg-[#F2E9D6] border-[#8B5A2B]/20 text-[#3B2616]';
+  const mutedText = isDark ? 'text-[#CBB89D]' : 'text-[#6A4F38]';
+  const accentText = isDark ? 'text-[#F5B951]' : 'text-[#8B4D18]';
+  const hairlineRule = isDark ? 'border-[#C49A6C]/20' : 'border-[#8B5A2B]/18';
+  const iconButtonClass = isDark
+    ? 'min-h-[38px] min-w-[38px] rounded-xl border border-[#C49A6C]/25 bg-[#2B1F16] hover:bg-[#38281D] text-[#F2E2CC] flex items-center justify-center transition-colors cursor-pointer shrink-0'
+    : 'min-h-[38px] min-w-[38px] rounded-xl border border-[#8B5A2B]/25 bg-[#FFFDF8] hover:bg-[#F2E9D6] text-[#3B2313] flex items-center justify-center transition-colors cursor-pointer shrink-0';
+
+  const animDuration = prefersReducedMotion ? 0.01 : 0.24;
+
   return (
-    <div className="space-y-4">
-      {/* 1. SAVED PERSONAL NOTES STRIP */}
-      {notes.length > 0 && (
-        <div
-          className={`p-4 rounded-2xl border shadow-sm ${
-            isDark
-              ? 'bg-[#261A12]/95 border-[#C49A6C]/45 text-[#FAF5EB]'
-              : 'bg-[#E5D6BC] border-[#6E472B]/50 text-[#21160F]'
-          }`}
-        >
-          <div className="flex items-center justify-between mb-2.5">
-            <span className="text-xs font-extrabold">
-              📝 თქვენი ჩაწერილი კომენტარები და შენიშვნები ამ დაფზე ({notes.length}):
-            </span>
-            <button
-              type="button"
-              onClick={onOpenAddNoteModal}
-              className="text-xs font-bold underline cursor-pointer"
-            >
-              + ახალი შენიშვნა
-            </button>
+    <div
+      data-below-daf-root="true"
+      className="w-full max-w-5xl mx-auto space-y-4 sm:space-y-5 pb-20 px-0.5 sm:px-0 min-w-0 overflow-x-hidden"
+    >
+      {/* ===================================================================== */}
+      {/* 1. PERSONAL COMMENTS & DISCUSSION PANEL (ALWAYS ACCESSIBLE BELOW DAF) */}
+      {/* ===================================================================== */}
+      <section
+        id="daf-section-personal-comments"
+        aria-label="კომენტარები და შენიშვნები"
+        className={`rounded-2xl border p-4 sm:p-5 shadow-sm min-w-0 ${panelSurface}`}
+      >
+        {/* Responsive Header: stacks cleanly on phones, horizontal on tablet/desktop */}
+        <div className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3.5 border-b ${hairlineRule}`}>
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#6B4226] text-[#FAF5EB] flex items-center justify-center shrink-0">
+              <MessageSquare className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <h3 className="text-base sm:text-lg font-bold tracking-tight leading-snug">
+                  კომენტარები და შენიშვნები
+                </h3>
+                <span className={`text-xs font-semibold tabular-nums ${mutedText}`}>
+                  {currentDafNotes.length} ამ დაფზე
+                  {notes.length !== currentDafNotes.length ? ` · ${notes.length} სულ` : ''}
+                </span>
+              </div>
+              <p className={`text-xs mt-0.5 leading-relaxed ${mutedText}`}>
+                {tractateNameKa} {dafData.dafId} — ჩაიწერეთ საკუთარი განმარტებები, კითხვები და პასუხები
+              </p>
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {notes.map((n) => (
-              <div
-                key={n.id}
-                className={`p-3 rounded-xl border shadow-xs flex items-start justify-between gap-2 ${
-                  isDark ? 'bg-[#1D130C] border-[#4A3020]' : 'bg-[#F5EBD6] border-[#8B5A2B]/50'
+
+          {/* Scope Toggle + Add Trigger */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="კომენტარების არეალი"
+              className={`inline-flex rounded-xl border p-0.5 gap-0.5 ${subtleSurface}`}
+            >
+              <button
+                type="button"
+                aria-pressed={notesScope === 'daf'}
+                onClick={() => setNotesScope('daf')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  notesScope === 'daf'
+                    ? 'bg-[#6B4226] text-[#FAF5EB] shadow-2xs'
+                    : isDark
+                      ? 'text-[#E8D8C3] hover:bg-white/5'
+                      : 'text-[#3B2313] hover:bg-black/5'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-[#8B5A2B]">{n.word}</div>
-                  <p className="text-xs leading-snug mt-0.5">{n.noteText}</p>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenSectionFullscreen(
-                        n.id,
-                        n.word,
-                        `პირადი კომენტარი (${n.createdAt})`,
-                        [
-                          makeInteractiveSentence(
-                            n.id,
-                            'meforshim',
-                            n.hebrewSnippet || n.word,
-                            n.noteText,
-                            n.noteText
-                          ),
-                        ],
-                        false
-                      )
-                    }
-                    className="p-1 rounded hover:bg-[#8C6239]/20 text-[#8C6239] cursor-pointer"
-                    title="მთელ ეკრანზე გახსნა"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteNote(n.id)}
-                    className="p-1 rounded hover:bg-rose-500/20 text-rose-500 shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+                ამ დაფზე ({currentDafNotes.length})
+              </button>
+              <button
+                type="button"
+                aria-pressed={notesScope === 'all'}
+                onClick={() => setNotesScope('all')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  notesScope === 'all'
+                    ? 'bg-[#6B4226] text-[#FAF5EB] shadow-2xs'
+                    : isDark
+                      ? 'text-[#E8D8C3] hover:bg-white/5'
+                      : 'text-[#3B2313] hover:bg-black/5'
+                }`}
+              >
+                ყველა ({notes.length})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setComposerOpen((prev) => !prev);
+                setComposerError('');
+                if (!composerOpen) {
+                  setTimeout(() => composerInputRef.current?.focus(), 60);
+                }
+              }}
+              aria-expanded={composerOpen}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <MessageSquarePlus className="w-4 h-4 shrink-0" />
+              <span>{composerOpen ? 'დახურვა' : 'ახალი კომენტარი'}</span>
+            </button>
           </div>
         </div>
-      )}
 
-      {/* 2. LATE-ERA & CONTEMPORARY POSKIM MASTER GRID */}
-      <div
+        {/* Live Status Confirmation Banner */}
+        <AnimatePresence>
+          {statusFeedback && (
+            <motion.div
+              key="comment-status-banner"
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: animDuration }}
+              className={`mt-3 px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                isDark
+                  ? 'bg-emerald-950/60 border-emerald-500/35 text-emerald-200'
+                  : 'bg-emerald-50 border-emerald-600/30 text-emerald-900'
+              }`}
+            >
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{statusFeedback}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Inline Comment Composer (Mobile-Keyboard Safe) */}
+        <AnimatePresence initial={false}>
+          {composerOpen && (
+            <motion.form
+              key="inline-comment-composer"
+              onSubmit={handleSubmitNewComment}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: animDuration, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
+            >
+              <div className={`mt-3.5 rounded-xl border p-3.5 sm:p-4 space-y-3 ${cardSurface}`}>
+                {/* Section Target Selector */}
+                <div className="space-y-1.5">
+                  <span className={`block text-xs font-semibold ${mutedText}`}>
+                    სექცია დაფზე
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMENT_SECTION_TARGETS.map((sec) => {
+                      const active = composerSection === sec.value;
+                      return (
+                        <button
+                          key={sec.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setComposerSection(sec.value)}
+                          className={`min-h-[34px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#6B4226] text-[#FAF5EB] border-[#6B4226]'
+                              : isDark
+                                ? 'bg-[#1D1510] border-[#C49A6C]/25 text-[#E8D8C3] hover:border-[#C49A6C]/50'
+                                : 'bg-[#F7F1E3] border-[#8B5A2B]/25 text-[#3B2313] hover:border-[#8B5A2B]/55'
+                          }`}
+                        >
+                          {sec.labelKa}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Comment Input Textarea */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="below-daf-new-comment-input"
+                    className="sr-only"
+                  >
+                    ახალი კომენტარი
+                  </label>
+                  <textarea
+                    id="below-daf-new-comment-input"
+                    ref={composerInputRef}
+                    data-below-daf-textarea="true"
+                    rows={3}
+                    dir="auto"
+                    value={composerText}
+                    onChange={(e) => {
+                      setComposerText(e.target.value);
+                      if (composerError) setComposerError('');
+                    }}
+                    placeholder={`დაწერეთ კომენტარი, შენიშვნა ან კითხვა (${tractateNameKa} ${dafData.dafId})...`}
+                    className={`w-full min-h-[88px] p-3 rounded-xl border leading-relaxed outline-none resize-y transition-colors focus:ring-2 focus:ring-[#8B5A2B]/40 ${
+                      isDark
+                        ? 'bg-[#17110C] border-[#C49A6C]/30 text-[#FAF5EB] placeholder:text-[#CBB89D]/60'
+                        : 'bg-[#FFFDF8] border-[#8B5A2B]/30 text-[#22170E] placeholder:text-[#6A4F38]/65'
+                    }`}
+                  />
+                  {composerError && (
+                    <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                      {composerError}
+                    </p>
+                  )}
+                </div>
+
+                {/* Composer Action Row */}
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
+                  <span className={`text-[11px] ${mutedText}`}>
+                    {currentUserName ? `ავტორი: ${currentUserName}` : 'ინახება ავტომატურად თქვენს მოწყობილობაში'}
+                  </span>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setComposerOpen(false);
+                        setComposerError('');
+                      }}
+                      className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                        isDark
+                          ? 'border-[#C49A6C]/30 text-[#E8D8C3] hover:bg-white/5'
+                          : 'border-[#8B5A2B]/30 text-[#3B2313] hover:bg-black/5'
+                      }`}
+                    >
+                      გაუქმება
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!composerText.trim()}
+                      className="min-h-[42px] px-5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF5EB] text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      კომენტარის შენახვა
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.form>
+          )}
+        </AnimatePresence>
+
+        {/* Comments List or Thoughtful Empty State */}
+        <div className="mt-4">
+          {visibleNotes.length === 0 ? (
+            <div className={`rounded-xl border border-dashed p-5 sm:p-6 text-center space-y-3 ${subtleSurface}`}>
+              <p className="text-sm font-semibold">
+                {notesScope === 'daf'
+                  ? `${tractateNameKa} ${dafData.dafId} — კომენტარები ჯერ არ არის`
+                  : 'ჯერ არ გაქვთ ჩაწერილი კომენტარები'}
+              </p>
+              <p className={`text-xs max-w-md mx-auto leading-relaxed ${mutedText}`}>
+                დაამატეთ პირადი შენიშვნა, განმარტება ან სასწავლო კითხვა — კომენტარი პირდაპირ დაუკავშირდება ამ დაფს.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {!composerOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComposerOpen(true);
+                      setTimeout(() => composerInputRef.current?.focus(), 60);
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <MessageSquarePlus className="w-4 h-4" />
+                    <span>პირველი კომენტარის დამატება</span>
+                  </button>
+                )}
+                {notesScope === 'daf' && notes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setNotesScope('all')}
+                    className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                      isDark
+                        ? 'border-[#C49A6C]/35 text-[#E8D8C3] hover:bg-white/5'
+                        : 'border-[#8B5A2B]/35 text-[#3B2313] hover:bg-black/5'
+                    }`}
+                  >
+                    ყველა დაფის ნახვა ({notes.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleNotes.map((n) => {
+                const isEditing = editingNoteId === n.id;
+                const isConfirmingDelete = confirmDeleteNoteId === n.id;
+                const isReplying = replyingToNoteId === n.id;
+                const replies = n.replies || [];
+                const isLongNote = (n.noteText || '').length > LONG_NOTE_CHAR_LIMIT;
+                const isLongExpanded = Boolean(expandedLongNotes[n.id]);
+                const displayedText =
+                  isLongNote && !isLongExpanded
+                    ? `${n.noteText.slice(0, LONG_NOTE_CHAR_LIMIT).trimEnd()}…`
+                    : n.noteText;
+                const showHebrewQuote =
+                  Boolean(n.hebrewSnippet) &&
+                  n.hebrewSnippet.trim() !== n.word.trim();
+                const isDifferentDaf =
+                  n.tractateId !== dafData.tractateId || n.dafId !== dafData.dafId;
+
+                return (
+                  <article
+                    key={n.id}
+                    data-personal-comment-card="true"
+                    className={`rounded-xl border p-3.5 sm:p-4 space-y-3 min-w-0 max-w-full ${cardSurface}`}
+                  >
+                    {/* Card Header: Author/Context + Timestamp (clean wrapping, zero collision) */}
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between min-w-0">
+                      <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="text-xs font-bold">
+                          {n.authorName || 'პირადი შენიშვნა'}
+                        </span>
+                        <span className={`text-xs ${mutedText}`} aria-hidden="true">
+                          ·
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToNotePassage(n)}
+                          className={`text-xs font-semibold hover:underline cursor-pointer text-left break-words ${accentText}`}
+                          title={
+                            isDifferentDaf
+                              ? `გადასვლა დაფზე (${n.tractateId.replace(/_/g, ' ')} ${n.dafId})`
+                              : 'დაფზე მონაკვეთის ჩვენება'
+                          }
+                        >
+                          <span dir="auto">{n.word}</span>
+                          {notesScope === 'all' && (
+                            <span className={`ml-1.5 font-normal ${mutedText}`}>
+                              ({n.tractateId.replace(/_/g, ' ')} {n.dafId})
+                            </span>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className={`text-[11px] tabular-nums shrink-0 ${mutedText}`}>
+                        <span>{n.createdAt}</span>
+                        {n.updatedAt && (
+                          <span className="ml-1.5 opacity-85">(რედაქტირებულია)</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Linked Hebrew Passage Quote (if available) */}
+                    {showHebrewQuote && !isEditing && (
+                      <div
+                        dir="rtl"
+                        lang="he"
+                        className={`font-serif text-right text-sm leading-relaxed rounded-lg px-3 py-2 border break-words ${subtleSurface}`}
+                      >
+                        {n.hebrewSnippet}
+                      </div>
+                    )}
+
+                    {/* Body or Inline Edit Form */}
+                    {isEditing ? (
+                      <div className="space-y-2.5">
+                        <div>
+                          <label
+                            htmlFor={`edit-note-section-${n.id}`}
+                            className={`block text-[11px] font-semibold mb-1 ${mutedText}`}
+                          >
+                            სექცია / სათაური
+                          </label>
+                          <input
+                            id={`edit-note-section-${n.id}`}
+                            type="text"
+                            dir="auto"
+                            value={editingNoteSection}
+                            onChange={(e) => setEditingNoteSection(e.target.value)}
+                            className={`w-full min-h-[40px] px-3 py-2 rounded-xl border text-sm outline-none ${
+                              isDark
+                                ? 'bg-[#17110C] border-[#C49A6C]/35 text-[#FAF5EB]'
+                                : 'bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E]'
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`edit-note-body-${n.id}`}
+                            className={`block text-[11px] font-semibold mb-1 ${mutedText}`}
+                          >
+                            კომენტარის ტექსტი
+                          </label>
+                          <textarea
+                            id={`edit-note-body-${n.id}`}
+                            data-below-daf-textarea="true"
+                            rows={3}
+                            dir="auto"
+                            value={editingNoteText}
+                            onChange={(e) => setEditingNoteText(e.target.value)}
+                            className={`w-full min-h-[84px] p-3 rounded-xl border leading-relaxed outline-none resize-y ${
+                              isDark
+                                ? 'bg-[#17110C] border-[#C49A6C]/35 text-[#FAF5EB]'
+                                : 'bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E]'
+                            }`}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(null);
+                              setEditingNoteText('');
+                              setEditingNoteSection('');
+                            }}
+                            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                              isDark
+                                ? 'border-[#C49A6C]/30 text-[#E8D8C3]'
+                                : 'border-[#8B5A2B]/30 text-[#3B2313]'
+                            }`}
+                          >
+                            გაუქმება
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!editingNoteText.trim()}
+                            onClick={() => handleSaveEditNote(n.id)}
+                            className="min-h-[40px] px-4 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] disabled:opacity-45 text-[#FAF5EB] text-xs font-bold cursor-pointer"
+                          >
+                            შენახვა
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 min-w-0">
+                        <p
+                          dir="auto"
+                          className="text-sm leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap"
+                        >
+                          {displayedText}
+                        </p>
+                        {isLongNote && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedLongNotes((prev) => ({
+                                ...prev,
+                                [n.id]: !prev[n.id],
+                              }))
+                            }
+                            className={`text-xs font-bold hover:underline cursor-pointer ${accentText}`}
+                          >
+                            {isLongExpanded ? 'შეკეცვა' : 'სრულად წაკითხვა'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Dedicated Bottom Action Bar (comfortable mobile targets, zero overlap with text) */}
+                    {!isEditing && (
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t ${hairlineRule}`}>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onAddNoteReply && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplyingToNoteId(isReplying ? null : n.id);
+                                setReplyDraftText('');
+                                setConfirmDeleteNoteId(null);
+                              }}
+                              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                isReplying
+                                  ? 'bg-[#6B4226] text-[#FAF5EB]'
+                                  : isDark
+                                    ? 'text-[#E8D8C3] hover:bg-white/5'
+                                    : 'text-[#3B2313] hover:bg-black/5'
+                              }`}
+                            >
+                              <Reply className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                პასუხი{replies.length > 0 ? ` (${replies.length})` : ''}
+                              </span>
+                            </button>
+                          )}
+
+                          {onUpdateNote && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditNote(n)}
+                              className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'text-[#E8D8C3] hover:bg-white/5'
+                                  : 'text-[#3B2313] hover:bg-black/5'
+                              }`}
+                            >
+                              <Pencil className="w-3.5 h-3.5 shrink-0" />
+                              <span>რედაქტირება</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenSectionFullscreen(
+                                n.id,
+                                n.word,
+                                `პირადი კომენტარი (${n.createdAt})`,
+                                [
+                                  makeInteractiveSentence(
+                                    n.id,
+                                    'meforshim',
+                                    n.hebrewSnippet || n.word,
+                                    n.noteText,
+                                    n.noteText
+                                  ),
+                                ],
+                                false
+                              )
+                            }
+                            className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              isDark
+                                ? 'text-[#E8D8C3] hover:bg-white/5'
+                                : 'text-[#3B2313] hover:bg-black/5'
+                            }`}
+                            title="მთელ ეკრანზე გახსნა"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">სრულად</span>
+                          </button>
+                        </div>
+
+                        {/* Two-step Delete Confirmation */}
+                        {isConfirmingDelete ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                              წავშალოთ?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmDeleteNote(n.id)}
+                              className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              წაშლა
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteNoteId(null)}
+                              className={`min-h-[36px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                isDark
+                                  ? 'border-[#C49A6C]/30 text-[#E8D8C3]'
+                                  : 'border-[#8B5A2B]/30 text-[#3B2313]'
+                              }`}
+                            >
+                              არა
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteNoteId(n.id)}
+                            aria-label="კომენტარის წაშლა"
+                            className="min-h-[36px] px-2.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>წაშლა</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Nested Replies & Reply Composer */}
+                    {(replies.length > 0 || isReplying) && (
+                      <div className={`ms-1 sm:ms-4 ps-3 sm:ps-4 border-s space-y-2.5 pt-1 ${hairlineRule}`}>
+                        {replies.map((reply) => {
+                          const rKey = `${n.id}:${reply.id}`;
+                          const isEditingReply = editingReplyKey === rKey;
+                          const isConfirmingDelReply = confirmDeleteReplyKey === rKey;
+                          return (
+                            <div
+                              key={reply.id}
+                              data-personal-comment-reply="true"
+                              className={`rounded-xl border p-3 space-y-2 min-w-0 ${subtleSurface}`}
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                                <span className="text-xs font-bold">
+                                  {reply.authorName || 'პასუხი'}
+                                </span>
+                                <span className={`text-[11px] tabular-nums ${mutedText}`}>
+                                  {reply.createdAt}
+                                  {reply.updatedAt ? ' (რედაქტირებულია)' : ''}
+                                </span>
+                              </div>
+
+                              {isEditingReply ? (
+                                <div className="space-y-2">
+                                  <textarea
+                                    data-below-daf-textarea="true"
+                                    rows={2}
+                                    dir="auto"
+                                    value={editingReplyText}
+                                    onChange={(e) => setEditingReplyText(e.target.value)}
+                                    className={`w-full p-2.5 rounded-lg border leading-relaxed outline-none resize-y ${
+                                      isDark
+                                        ? 'bg-[#251B14] border-[#C49A6C]/35 text-[#FAF5EB]'
+                                        : 'bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E]'
+                                    }`}
+                                  />
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingReplyKey(null);
+                                        setEditingReplyText('');
+                                      }}
+                                      className="min-h-[36px] px-3 rounded-lg border border-current/25 text-xs font-semibold cursor-pointer"
+                                    >
+                                      გაუქმება
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={!editingReplyText.trim()}
+                                      onClick={() => handleSaveEditReply(n.id, reply.id)}
+                                      className="min-h-[36px] px-3.5 rounded-lg bg-[#6B4226] text-[#FAF5EB] disabled:opacity-45 text-xs font-bold cursor-pointer"
+                                    >
+                                      შენახვა
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <>
+                                  <p
+                                    dir="auto"
+                                    className="text-xs sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap"
+                                  >
+                                    {reply.text}
+                                  </p>
+                                  {(onUpdateNoteReply || onDeleteNoteReply) && (
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                                      {onUpdateNoteReply && !isConfirmingDelReply && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingReplyKey(rKey);
+                                            setEditingReplyText(reply.text);
+                                            setConfirmDeleteReplyKey(null);
+                                          }}
+                                          className={`min-h-[32px] px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                            isDark ? 'hover:bg-white/5' : 'hover:bg-black/5'
+                                          }`}
+                                        >
+                                          რედაქტირება
+                                        </button>
+                                      )}
+                                      {onDeleteNoteReply &&
+                                        (isConfirmingDelReply ? (
+                                          <div className="flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleConfirmDeleteReply(n.id, reply.id)}
+                                              className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                                            >
+                                              წაშლა
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmDeleteReplyKey(null)}
+                                              className="min-h-[32px] px-2 rounded-lg border border-current/25 text-[11px] font-semibold cursor-pointer"
+                                            >
+                                              არა
+                                            </button>
+                                          </div>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteReplyKey(rKey)}
+                                            className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                          >
+                                            წაშლა
+                                          </button>
+                                        ))}
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {isReplying && onAddNoteReply && (
+                          <form
+                            onSubmit={(e) => handleSubmitReply(e, n.id)}
+                            className="space-y-2 pt-1"
+                          >
+                            <textarea
+                              data-below-daf-textarea="true"
+                              rows={2}
+                              dir="auto"
+                              value={replyDraftText}
+                              onChange={(e) => setReplyDraftText(e.target.value)}
+                              placeholder="დაწერეთ პასუხი ამ კომენტარზე..."
+                              className={`w-full min-h-[72px] p-2.5 rounded-xl border leading-relaxed outline-none resize-y ${
+                                isDark
+                                  ? 'bg-[#17110C] border-[#C49A6C]/35 text-[#FAF5EB] placeholder:text-[#CBB89D]/60'
+                                  : 'bg-[#FFFDF8] border-[#8B5A2B]/35 text-[#22170E] placeholder:text-[#6A4F38]/65'
+                              }`}
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingToNoteId(null);
+                                  setReplyDraftText('');
+                                }}
+                                className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold cursor-pointer ${
+                                  isDark
+                                    ? 'border-[#C49A6C]/30 text-[#E8D8C3]'
+                                    : 'border-[#8B5A2B]/30 text-[#3B2313]'
+                                }`}
+                              >
+                                გაუქმება
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={!replyDraftText.trim()}
+                                className="min-h-[38px] px-4 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] disabled:opacity-45 text-[#FAF5EB] text-xs font-bold cursor-pointer"
+                              >
+                                პასუხის დამატება
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 2. LATE-ERA & CONTEMPORARY POSKIM MASTER GRID                         */}
+      {/* ===================================================================== */}
+      <section
         id="daf-section-poskim-grid"
         className={
           maximizedMainPanel === 'poskim-grid'
-            ? `fixed inset-2 z-[260] overflow-y-auto rounded-2xl border-2 p-4 sm:p-6 shadow-2xl ${
-                isDark
-                  ? 'bg-[#21150E] border-[#C49A6C] text-[#FAF5EB]'
-                  : 'bg-[#E5D6BC] border-[#6E472B] text-[#21160F]'
-              }`
-            : `rounded-2xl border p-4 sm:p-5 shadow-sm ${
-                isDark
-                  ? 'bg-[#21150E]/95 border-[#C49A6C]/45 text-[#FAF5EB]'
-                  : 'bg-[#E5D6BC] border-[#6E472B]/55 text-[#21160F]'
-              }`
+            ? `fixed inset-2 z-[260] overflow-y-auto rounded-2xl border p-4 sm:p-6 shadow-2xl ${panelSurface}`
+            : `rounded-2xl border p-4 sm:p-5 shadow-sm min-w-0 ${panelSurface}`
         }
       >
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <div className="flex items-center gap-2">
-            <Scale className="w-5 h-5 text-[#8B5A2B]" />
-            <span className="text-xs sm:text-sm font-black">
-              ბოლო ეპოქის ჰალახის კანონმდებელთა ბადე (פוסקי ספרד ואשכנז) • სეფარადული და აშკენაზური ფოსკიმები
-            </span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${subtleSurface}`}>
+              <Scale className={`w-5 h-5 ${accentText}`} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-bold leading-snug break-words">
+                ბოლო ეპოქის ჰალახის კანონმდებელთა ბადე
+              </h3>
+              <p className={`text-xs mt-0.5 leading-relaxed ${mutedText}`}>
+                სეფარადული და აშკენაზური ფოსკიმები ·{' '}
+                <span dir="rtl" lang="he" className="below-daf-rtl-wrap font-serif">
+                  פוסקי ספרד ואשכנז
+                </span>
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
+
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
             <button
               type="button"
+              aria-expanded={showPoskimGridOnDaf}
               onClick={() => setShowPoskimGridOnDaf((v) => !v)}
-              className="px-3 py-1 rounded-xl bg-[#6B4226] text-[#FAF5EB] text-xs font-extrabold cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              {showPoskimGridOnDaf ? 'ბადის დაკეცვა' : 'ბადის გაშლა'}
+              <span>{showPoskimGridOnDaf ? 'ბადის დაკეცვა' : 'ბადის გაშლა'}</span>
+              {showPoskimGridOnDaf ? (
+                <ChevronUp className="w-4 h-4 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 shrink-0" />
+              )}
             </button>
-            <WindowsWindowControls
-              isMinimized={!showPoskimGridOnDaf}
-              onToggleMinimize={() => setShowPoskimGridOnDaf((v) => !v)}
-              isMaximized={maximizedMainPanel === 'poskim-grid'}
-              onToggleMaximize={() => {
+
+            <button
+              type="button"
+              onClick={() => {
                 setShowPoskimGridOnDaf(true);
-                setMaximizedMainPanel((prev) => (prev === 'poskim-grid' ? null : 'poskim-grid'));
+                setMaximizedMainPanel((prev) =>
+                  prev === 'poskim-grid' ? null : 'poskim-grid'
+                );
               }}
-              isDark={isDark}
-              size="sm"
-            />
+              className={iconButtonClass}
+              title={maximizedMainPanel === 'poskim-grid' ? 'ჩაკეცვა' : 'მთელ ეკრანზე გახსნა'}
+              aria-label={maximizedMainPanel === 'poskim-grid' ? 'ჩაკეცვა' : 'მთელ ეკრანზე გახსნა'}
+            >
+              {maximizedMainPanel === 'poskim-grid' ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
           </div>
         </div>
+
         <AnimatePresence initial={false}>
           {showPoskimGridOnDaf && (
             <motion.div
@@ -670,11 +1606,8 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{
-                height: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-                opacity: { duration: 0.25, ease: 'easeInOut' },
-              }}
-              className="overflow-hidden pt-2"
+              transition={{ duration: animDuration, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden pt-4"
             >
               <PoskimHalachaMasterGrid
                 dafData={dafData}
@@ -706,760 +1639,968 @@ export const TalmudBelowDafSections: React.FC<TalmudBelowDafSectionsProps> = Rea
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </section>
 
-      {/* 3. ALL SEFARIA COMMENTARIES, TOSAFOT & RASHI EXPLORER (#daf-section-sefaria-all) */}
-      {/* Refactored to a responsive CSS Grid container where all commentary entries render as distinct, cleanly padded cards with subtle drop shadows */}
-      <div
+      {/* ===================================================================== */}
+      {/* 3. TALMUD COMMENTARIES EXPLORER (TOSAFOT, RASHI & SEFARIA MEFORSHIM)  */}
+      {/* ===================================================================== */}
+      <section
         id="daf-section-sefaria-all"
+        aria-label="დაფის კომენტარები"
         className={
           maximizedMainPanel === 'sefaria-all'
-            ? `fixed inset-2 z-[260] overflow-y-auto overflow-x-hidden grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-4 rounded-2xl border-2 p-4 sm:p-6 shadow-2xl ${
-                isDark
-                  ? 'bg-[#241810] border-[#C49A6C] text-[#FAF5EB]'
-                  : 'bg-[#E5D6BC] border-[#6E472B] text-[#21160F]'
-              }`
-            : `relative z-20 overflow-visible grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-4 rounded-2xl border p-4 sm:p-6 pb-20 shadow-md transition-all ${
-                isDark
-                  ? 'bg-[#241810]/95 border-[#C49A6C]/35 text-[#FAF5EB]'
-                  : 'bg-[#E5D6BC] border-[#6E472B]/55 text-[#21160F]'
-              }`
+            ? `fixed inset-2 z-[260] overflow-y-auto overflow-x-hidden rounded-2xl border p-4 sm:p-6 shadow-2xl space-y-4 ${panelSurface}`
+            : `relative z-20 rounded-2xl border p-4 sm:p-6 shadow-sm space-y-4 min-w-0 ${panelSurface}`
         }
       >
-        {/* Full-Span Top Header + Interactive Breadcrumb Trail & Jump-to-Reference Navigation */}
-        <div className="col-span-full flex flex-col gap-3 pb-3 border-b border-[#8B5A2B]/30">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-2 rounded-xl bg-[#6B4226] text-[#FBF7F0] shadow-xs shrink-0">
-                <Layers className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-bold">
-                    თოსაფოთი, რაში და სეფარიას ყველა კომენტარი (תוספות, רש״י וכל מפרשי הדף)
-                  </h3>
-                  <span className="text-xs font-bold opacity-80">
-                    · {tosafotList.length} תוספות · {rashiList.length} רש״י · {allCommentaries.length} מפרשים
-                  </span>
-                </div>
-                <p className="text-xs opacity-80">
-                  დააწკაპუნეთ ნებისმიერ ბარათზე რბილი ანიმაციით გასაშლელად/დასაკეცად, ან დააწკაპუნეთ ლურჯ ციტირებულ წყაროზე (მაგ. Taanit 5a) წყაროს დაფის Note-ფანჯარაში გასახსნელად
-                </p>
-              </div>
+        {/* Top Explorer Header */}
+        <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pb-3.5 border-b ${hairlineRule}`}>
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#6B4226] text-[#FAF5EB] flex items-center justify-center shrink-0">
+              <Layers className="w-5 h-5" />
             </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-base sm:text-lg font-bold tracking-tight leading-snug">
+                თოსაფოთი, რაში და დაფის კომენტატორები
+              </h3>
+              <p className={`text-xs mt-1 leading-relaxed ${mutedText}`}>
+                <span className="tabular-nums">
+                  {tosafotList.length} თოსაფოთი · {rashiList.length} რაში · {allCommentaries.length} სხვა კომენტარი
+                </span>
+              </p>
+            </div>
+          </div>
 
-            {/* Expand All / Collapse All Smooth Height Controls + Windows Window Controls */}
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!minimizedMainPanels['sefaria-all'] && totalFilteredCount > 0 && (
               <button
                 type="button"
                 onClick={hasAnyCollapsed ? handleExpandAllEntries : handleCollapseAllEntries}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all shadow-2xs ${
+                className={`min-h-[38px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   isDark
-                    ? 'bg-[#332115] hover:bg-[#462E1E] border-[#C49A6C]/50 text-[#FAF5EB]'
-                    : 'bg-[#F5EBD6] hover:bg-[#EADBC0] border-[#8B5A2B]/50 text-[#2C1A10]'
+                    ? 'bg-[#2B1F16] hover:bg-[#38281D] border-[#C49A6C]/25 text-[#F6EFE4]'
+                    : 'bg-[#FFFDF8] hover:bg-[#F2E9D6] border-[#8B5A2B]/25 text-[#22170E]'
                 }`}
               >
                 <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                  className={`w-4 h-4 transition-transform ${
                     hasAnyCollapsed ? '-rotate-90' : 'rotate-0'
                   }`}
                 />
                 <span>{hasAnyCollapsed ? 'ყველას გაშლა' : 'ყველას დაკეცვა'}</span>
               </button>
-              <WindowsWindowControls
-                isMinimized={Boolean(minimizedMainPanels['sefaria-all'])}
-                onToggleMinimize={() =>
-                  setMinimizedMainPanels((prev) => ({
-                    ...prev,
-                    ['sefaria-all']: !prev['sefaria-all'],
-                  }))
-                }
-                isMaximized={maximizedMainPanel === 'sefaria-all'}
-                onToggleMaximize={() =>
-                  setMaximizedMainPanel((prev) => (prev === 'sefaria-all' ? null : 'sefaria-all'))
-                }
-                isDark={isDark}
-                size="sm"
-              />
-            </div>
-          </div>
+            )}
 
-          {/* Interactive Section Filter Tabs: All | Tosafot | Rashi | Other Commentaries */}
-          {!minimizedMainPanels['sefaria-all'] && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            {(
-              [
-                {
-                  id: 'all',
-                  labelKa: `ყველა ერთად (${tosafotList.length + rashiList.length + filteredCommentaries.length})`,
-                  labelHe: 'כל המפרשים',
-                },
-                {
-                  id: 'tosafot',
-                  labelKa: `თოსაფოთი (${filteredTosafot.length})`,
-                  labelHe: 'תוספות',
-                },
-                {
-                  id: 'rashi',
-                  labelKa: `რაშის კომენტარი (${filteredRashi.length})`,
-                  labelHe: 'פירוש רש״י',
-                },
-                {
-                  id: 'other',
-                  labelKa: `სხვა კომენტარები (${filteredCommentaries.length})`,
-                  labelHe: 'שאר מפרשים',
-                },
-              ] as const
-            ).map((tab) => {
-              const active = activeExplorerTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveExplorerTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
-                    active
-                      ? 'bg-[#6B4226] text-[#FAF5EB] border-[#C49A6C] shadow-xs'
-                      : isDark
-                        ? 'bg-[#1D130D] hover:bg-[#2E1F15] text-[#EED9B9] border-[#5C3A21]'
-                        : 'bg-[#FAF3E3] hover:bg-[#EFE2C8] text-[#2C1A10] border-[#8B5A2B]/40'
-                  }`}
-                >
-                  <span>{tab.labelKa}</span>
-                  <span dir="rtl" className="font-serif text-[11px] opacity-85">
-                    ({tab.labelHe})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          )}
-        </div>
-
-        {/* Full-Span Filter Bar & Cards Body (hidden when #daf-section-sefaria-all is minimized) */}
-        {!minimizedMainPanels['sefaria-all'] && (
-        <>
-        <div className="col-span-full grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5">
-            <SearchableSelect
-              label="კომენტატორის არჩევა (מפרש)"
-              value={selectedCommentator}
-              options={commentatorOptions}
-              onChange={(val) => {
-                setSelectedCommentator(val);
-                setVisibleCommCount(24);
-              }}
-              placeholder="მოძებნეთ კომენტატორი (რაში, თოსაფოთი, შტაინზალცი...)"
-              isDark={isDark}
-            />
-          </div>
-
-          <div className="md:col-span-4">
-            <SearchableSelect
-              label="კატეგორიის არჩევა (קטגוריה)"
-              value={selectedCategory}
-              options={categoryOptions}
-              onChange={(val) => {
-                setSelectedCategory(val);
-                setVisibleCommCount(24);
-              }}
-              placeholder="აირჩიეთ კატეგორია..."
-              isDark={isDark}
-            />
-          </div>
-
-          <div className="md:col-span-3 flex flex-col justify-end">
-            <span className="block text-[11px] font-bold mb-1">ძიება კომენტარებში</span>
-            <div
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${
-                isDark
-                  ? 'bg-[#1D130D] border-[#5C3A21] text-[#FAF5EB]'
-                  : 'bg-[#FAF3E3] border-[#6E472B]/50 text-[#21160F]'
-              }`}
+            <button
+              type="button"
+              onClick={() =>
+                setMinimizedMainPanels((prev) => ({
+                  ...prev,
+                  ['sefaria-all']: !prev['sefaria-all'],
+                }))
+              }
+              aria-expanded={!minimizedMainPanels['sefaria-all']}
+              title={minimizedMainPanels['sefaria-all'] ? 'სექციის გაშლა' : 'სექციის ჩაკეცვა'}
+              aria-label={minimizedMainPanels['sefaria-all'] ? 'სექციის გაშლა' : 'სექციის ჩაკეცვა'}
+              className={iconButtonClass}
             >
-              <Search className="w-4 h-4 text-[#8B5A2B] shrink-0" />
-              <input
-                type="text"
-                value={commentarySearch}
-                onChange={(e) => setCommentarySearch(e.target.value)}
-                placeholder="სიტყვა (მაგ. מאימתי, גשמים, Taanit 5a)..."
-                className="flex-1 min-w-0 bg-transparent text-xs outline-none"
-              />
-              <VoiceSearchMicButton
-                onTranscript={(text) => setCommentarySearch(text)}
-                isDark={isDark}
-                size="sm"
-              />
-            </div>
+              {minimizedMainPanels['sefaria-all'] ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronUp className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMaximizedMainPanel((prev) =>
+                  prev === 'sefaria-all' ? null : 'sefaria-all'
+                )
+              }
+              title={maximizedMainPanel === 'sefaria-all' ? 'ჩვეულებრივ ზომაზე დაბრუნება' : 'მთელ ეკრანზე გახსნა'}
+              aria-label={maximizedMainPanel === 'sefaria-all' ? 'ჩვეულებრივ ზომაზე დაბრუნება' : 'მთელ ეკრანზე გახსნა'}
+              className={iconButtonClass}
+            >
+              {maximizedMainPanel === 'sefaria-all' ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
           </div>
         </div>
 
-        {/* ======================================================================= */}
-        {/* SECTION A: TOSAFOT COMMENTARY CARDS IN RESPONSIVE CSS GRID              */}
-        {/* ======================================================================= */}
-        {(activeExplorerTab === 'all' || activeExplorerTab === 'tosafot') &&
-          filteredTosafot.length > 0 && (
-            <>
-              <div className="col-span-full flex items-center justify-between gap-2 pt-2 border-t border-[#8B5A2B]/25">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-xs sm:text-sm font-black text-[#B8860B]">
-                    תוספות • თოსაფოთი ({filteredTosafot.length})
-                  </h4>
-                  <span className="text-xs opacity-75">
-                    · რბილი ანიმაციით გაშლა/დაკეცვა და ინტერაქტიული ციტირებული წყაროები (მაგ. Taanit 5a)
-                  </span>
+        {/* Breadcrumb Jump-Back Trail (when user jumped to a cited source) */}
+        {breadcrumbHistory.length > 0 && !minimizedMainPanels['sefaria-all'] && (
+          <div className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs ${subtleSurface}`}>
+            <div className="min-w-0 flex-1 leading-snug">
+              <span className="font-bold">ბოლო გადასვლა:</span>{' '}
+              <span className={mutedText}>
+                {breadcrumbHistory[0].viaSourceKa} → {breadcrumbHistory[0].targetCiteEn}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleReturnToBreadcrumb}
+                className="min-h-[34px] px-3 rounded-lg bg-[#6B4226] text-[#FAF5EB] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CornerUpLeft className="w-3.5 h-3.5" />
+                <span>დაბრუნება</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBreadcrumbHistory([])}
+                aria-label="ისტორიის დახურვა"
+                className="min-h-[34px] min-w-[34px] rounded-lg hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Explorer Body */}
+        {!minimizedMainPanels['sefaria-all'] && (
+          <div className="space-y-4 min-w-0">
+            {/* Segmented Section Tabs (horizontal scroll on narrow phones, wrap on desktop) */}
+            <div
+              role="tablist"
+              aria-label="კომენტარების კატეგორიები"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap"
+            >
+              {(
+                [
+                  {
+                    id: 'all',
+                    label: 'ყველა',
+                    count: totalFilteredCount,
+                  },
+                  {
+                    id: 'tosafot',
+                    label: 'თოსაფოთი',
+                    count: filteredTosafot.length,
+                  },
+                  {
+                    id: 'rashi',
+                    label: 'რაში',
+                    count: filteredRashi.length,
+                  },
+                  {
+                    id: 'other',
+                    label: 'სხვა კომენტარები',
+                    count: filteredCommentaries.length,
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = activeExplorerTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveExplorerTab(tab.id)}
+                    className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#6B4226] text-[#FAF5EB] border-[#6B4226] shadow-2xs'
+                        : isDark
+                          ? 'bg-[#251B14] hover:bg-[#31241B] text-[#EED9B9] border-[#C49A6C]/25'
+                          : 'bg-[#FFFDF8] hover:bg-[#F2E9D6] text-[#2C1A10] border-[#8B5A2B]/25'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`tabular-nums text-[11px] font-semibold ${
+                        active ? 'text-[#FAF5EB]/85' : mutedText
+                      }`}
+                    >
+                      ({tab.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search & Filter Toolbar */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              {/* Search Box */}
+              <div className="md:col-span-4 flex flex-col justify-end min-w-0">
+                <label
+                  htmlFor="below-daf-commentary-search"
+                  className={`block text-[11px] font-bold mb-1 ${mutedText}`}
+                >
+                  ძიება კომენტარებში
+                </label>
+                <div
+                  className={`flex items-center gap-1.5 min-h-[42px] px-3 rounded-xl border transition-colors focus-within:ring-2 focus-within:ring-[#8B5A2B]/35 ${cardSurface}`}
+                >
+                  <Search className={`w-4 h-4 shrink-0 ${mutedText}`} />
+                  <input
+                    id="below-daf-commentary-search"
+                    data-below-daf-search="true"
+                    type="text"
+                    dir="auto"
+                    value={commentarySearch}
+                    onChange={(e) => setCommentarySearch(e.target.value)}
+                    placeholder="სიტყვა, ებრაული ფრაზა ან წყარო..."
+                    className="flex-1 min-w-0 bg-transparent text-sm sm:text-xs outline-none py-2"
+                  />
+                  {commentarySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCommentarySearch('')}
+                      aria-label="ძიების გასუფთავება"
+                      className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0 ${mutedText}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <VoiceSearchMicButton
+                    onTranscript={(text) => setCommentarySearch(text)}
+                    isDark={isDark}
+                    size="sm"
+                  />
                 </div>
               </div>
 
-              {filteredTosafot.map((tos, idx) => {
-                const entryKey = `tos-${tos.id}`;
-                const isExpanded = !collapsedEntryIds[entryKey];
-                const isTargetHighlighted = deepLinkedSentenceId === tos.id;
-                const isCrossLinked =
-                  isTargetHighlighted ||
-                  (liveCrossHighlightEnabled && crossLinkedIds.has(tos.id));
-                const letterHe = HEBREW_INDEX_LETTERS[idx] || String(idx + 1);
-
-                const handleSelectSegment = (e: React.MouseEvent<HTMLElement>) => {
-                  const targetEl = e.currentTarget;
-                  onSetDeepLinkedSentenceId(tos.id);
-                  onHoverSentence(tos);
-                  const rect = targetEl.getBoundingClientRect();
-                  if (typeof window !== 'undefined' && rect.bottom > window.innerHeight * 0.44) {
-                    const deltaY = rect.top - 84;
-                    if (Math.abs(deltaY) > 12) {
-                      window.scrollBy({ top: deltaY, behavior: 'smooth' });
-                    }
-                  }
-                  const leadWord =
-                    tos.dibburHamatchil ||
-                    (tos.hebrewText || '').split(/\s+/)[0] ||
-                    'תוספות';
-                  onSelectWordOrSentence?.(leadWord, tos, rect, 'sentence-ka');
-                  onOpenWordNote?.();
-                };
-
-                return (
-                  <motion.article
-                    layout="position"
-                    key={tos.id}
-                    id={`commentary-card-tos-${tos.id}`}
-                    data-commentary-card="tosafot"
-                    onMouseEnter={() => {
-                      if (liveCrossHighlightEnabled) onHoverSentence(tos);
-                    }}
-                    className={`relative min-w-0 max-w-full overflow-hidden break-words rounded-2xl border p-4 sm:p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-start ${
-                      isTargetHighlighted ? 'z-30 ' : 'z-0 hover:z-10 '
-                    }${
-                      isCrossLinked
-                        ? isDark
-                          ? 'bg-[#2E2012] border-[#FDE68A] ring-2 ring-[#FDE68A]/65'
-                          : 'bg-[#FEF3C7] border-[#B45309] ring-2 ring-[#B45309]/50'
-                        : isDark
-                          ? 'bg-[#1D130D]/95 border-[#5C3A21] hover:border-[#C49A6C]'
-                          : 'bg-[#FAF3E4] border-[#8B5A2B]/45 hover:border-[#6B4226]'
-                    }`}
-                  >
-                    {/* Clickable Tosafot Card Header (triggers smooth Framer Motion expand/collapse) */}
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleEntryExpanded(entryKey)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          toggleEntryExpanded(entryKey);
-                        }
-                      }}
-                      className={`flex items-start justify-between gap-2.5 cursor-pointer select-none ${
-                        isExpanded ? 'pb-3 border-b border-[#8B5A2B]/25' : ''
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <span
-                          dir="rtl"
-                          className="w-7 h-7 rounded-xl bg-[#6B4226] text-[#FAF5EB] font-serif text-xs font-black flex items-center justify-center shrink-0 shadow-2xs"
-                        >
-                          {letterHe}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`text-xs font-extrabold ${
-                                isDark ? 'text-[#EED9B9]' : 'text-[#3B2313]'
-                              }`}
-                            >
-                              თოსაფოთი · תוספות
-                            </span>
-                          </div>
-                          {tos.dibburHamatchil && (
-                            <div
-                              dir="rtl"
-                              className="font-serif text-xs font-black break-words mt-0.5 text-[#B8860B]"
-                            >
-                              ד״ה {tos.dibburHamatchil}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <WindowsWindowControls
-                          isMinimized={!isExpanded}
-                          onToggleMinimize={() => toggleEntryExpanded(entryKey)}
-                          isMaximized={false}
-                          onToggleMaximize={() =>
-                            onOpenSectionFullscreen(
-                              tos.id,
-                              tos.dibburHamatchil ? `תוספות ד״ה ${tos.dibburHamatchil}` : 'תוספות',
-                              'თოსაფოთი',
-                              [tos],
-                              true
-                            )
-                          }
-                          isDark={isDark}
-                          size="sm"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Framer Motion Smooth Height & Graceful Fade-In/Out Animation for Tosafot Entry Body */}
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          key="tosafot-body"
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{
-                            height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
-                            opacity: { duration: 0.22, ease: 'easeInOut' },
-                          }}
-                          className="min-w-0"
-                        >
-                          <div className="pt-3 max-h-[340px] overflow-y-auto overscroll-contain pr-1 break-words">
-                            <div
-                              dir="rtl"
-                              onClick={handleSelectSegment}
-                              style={{ fontSize: `${Math.round(14.5 * fontScaleRatio)}px` }}
-                              className={`leading-relaxed text-justify mb-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10 ${
-                                isDark ? 'text-[#FAF5EB]' : 'text-[#1F140B]'
-                              }`}
-                            >
-                              {renderInlineInteractiveWords(tos, true, false)}
-                            </div>
-
-                            {tos.translationKa && (
-                              <p
-                                onClick={handleSelectSegment}
-                                style={{ fontSize: `${Math.round(12 * fontScaleRatio)}px` }}
-                                className="opacity-90 leading-relaxed border-t border-[#8B5A2B]/20 pt-2 mt-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10"
-                              >
-                                {renderTextWithInteractiveCitations(
-                                  tos.translationKa,
-                                  'თოსაფოთი',
-                                  tos.dibburHamatchil,
-                                  `commentary-card-tos-${tos.id}`,
-                                  tos.id
-                                )}
-                              </p>
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.article>
-                );
-              })}
-            </>
-          )}
-
-        {/* ======================================================================= */}
-        {/* SECTION B: RASHI COMMENTARY CARDS IN RESPONSIVE CSS GRID                */}
-        {/* ======================================================================= */}
-        {(activeExplorerTab === 'all' || activeExplorerTab === 'rashi') &&
-          filteredRashi.length > 0 && (
-            <>
-              <div className="col-span-full flex items-center justify-between gap-2 pt-3 border-t border-[#8B5A2B]/25">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-xs sm:text-sm font-black text-[#B8860B]">
-                    פירוש רש״י • რაშის კომენტარი ({filteredRashi.length})
-                  </h4>
-                  <span className="text-xs opacity-75">
-                    · რბილი ანიმაციით გაშლა/დაკეცვა და ინტერაქტიული ციტირებული წყაროები (Jump-to-Reference)
-                  </span>
-                </div>
+              {/* Commentator Selector */}
+              <div className="md:col-span-4 min-w-0">
+                <SearchableSelect
+                  label="კომენტატორი (מפרש)"
+                  value={selectedCommentator}
+                  options={commentatorOptions}
+                  onChange={(val) => {
+                    setSelectedCommentator(val);
+                    setVisibleCommCount(24);
+                  }}
+                  placeholder="აირჩიეთ კომენტატორი..."
+                  isDark={isDark}
+                />
               </div>
 
-              {filteredRashi.map((rashi, idx) => {
-                const entryKey = `rashi-${rashi.id}`;
-                const isExpanded = !collapsedEntryIds[entryKey];
-                const isTargetHighlighted = deepLinkedSentenceId === rashi.id;
-                const isCrossLinked =
-                  isTargetHighlighted ||
-                  (liveCrossHighlightEnabled && crossLinkedIds.has(rashi.id));
-                const letterHe = HEBREW_INDEX_LETTERS[idx] || String(idx + 1);
-
-                const handleSelectSegment = (e: React.MouseEvent<HTMLElement>) => {
-                  const targetEl = e.currentTarget;
-                  onSetDeepLinkedSentenceId(rashi.id);
-                  onHoverSentence(rashi);
-                  const rect = targetEl.getBoundingClientRect();
-                  if (typeof window !== 'undefined' && rect.bottom > window.innerHeight * 0.44) {
-                    const deltaY = rect.top - 84;
-                    if (Math.abs(deltaY) > 12) {
-                      window.scrollBy({ top: deltaY, behavior: 'smooth' });
-                    }
-                  }
-                  const leadWord =
-                    rashi.dibburHamatchil ||
-                    (rashi.hebrewText || '').split(/\s+/)[0] ||
-                    'רש״י';
-                  onSelectWordOrSentence?.(leadWord, rashi, rect, 'sentence-ka');
-                  onOpenWordNote?.();
-                };
-
-                return (
-                  <motion.article
-                    layout="position"
-                    key={rashi.id}
-                    id={`commentary-card-rashi-${rashi.id}`}
-                    data-commentary-card="rashi"
-                    onMouseEnter={() => {
-                      if (liveCrossHighlightEnabled) onHoverSentence(rashi);
-                    }}
-                    className={`relative min-w-0 max-w-full overflow-hidden break-words rounded-2xl border p-4 sm:p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-start ${
-                      isTargetHighlighted ? 'z-30 ' : 'z-0 hover:z-10 '
-                    }${
-                      isCrossLinked
-                        ? isDark
-                          ? 'bg-[#2E2012] border-[#FDE68A] ring-2 ring-[#FDE68A]/65'
-                          : 'bg-[#FEF3C7] border-[#B45309] ring-2 ring-[#B45309]/50'
-                        : isDark
-                          ? 'bg-[#1D130D]/95 border-[#5C3A21] hover:border-[#C49A6C]'
-                          : 'bg-[#FAF3E4] border-[#8B5A2B]/45 hover:border-[#6B4226]'
-                    }`}
-                  >
-                    {/* Clickable Rashi Card Header (triggers smooth Framer Motion expand/collapse) */}
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleEntryExpanded(entryKey)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          toggleEntryExpanded(entryKey);
-                        }
-                      }}
-                      className={`flex items-start justify-between gap-2.5 cursor-pointer select-none ${
-                        isExpanded ? 'pb-3 border-b border-[#8B5A2B]/25' : ''
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <span
-                          dir="rtl"
-                          className="w-7 h-7 rounded-xl bg-[#5C3A21] text-[#FAF5EB] font-serif text-xs font-black flex items-center justify-center shrink-0 shadow-2xs"
-                        >
-                          {letterHe}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`text-xs font-extrabold ${
-                                isDark ? 'text-[#EED9B9]' : 'text-[#3B2313]'
-                              }`}
-                            >
-                              რაში · רש״י
-                            </span>
-                          </div>
-                          {rashi.dibburHamatchil && (
-                            <div
-                              dir="rtl"
-                              className="font-serif text-xs font-black break-words mt-0.5 text-[#B8860B]"
-                            >
-                              ד״ה {rashi.dibburHamatchil}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <WindowsWindowControls
-                          isMinimized={!isExpanded}
-                          onToggleMinimize={() => toggleEntryExpanded(entryKey)}
-                          isMaximized={false}
-                          onToggleMaximize={() =>
-                            onOpenSectionFullscreen(
-                              rashi.id,
-                              rashi.dibburHamatchil ? `רש״י ד״ה ${rashi.dibburHamatchil}` : 'רש״י',
-                              'რაშის კომენტარი',
-                              [rashi],
-                              true
-                            )
-                          }
-                          isDark={isDark}
-                          size="sm"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Framer Motion Smooth Height & Graceful Fade-In/Out Animation for Rashi Entry Body */}
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          key="rashi-body"
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{
-                            height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
-                            opacity: { duration: 0.22, ease: 'easeInOut' },
-                          }}
-                          className="min-w-0"
-                        >
-                          <div className="pt-3 max-h-[340px] overflow-y-auto overscroll-contain pr-1 break-words">
-                            <div
-                              dir="rtl"
-                              onClick={handleSelectSegment}
-                              style={{ fontSize: `${Math.round(14.5 * fontScaleRatio)}px` }}
-                              className={`leading-relaxed text-justify mb-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10 ${
-                                isDark ? 'text-[#FAF5EB]' : 'text-[#1F140B]'
-                              }`}
-                            >
-                              {renderInlineInteractiveWords(rashi, true, false)}
-                            </div>
-
-                            {rashi.translationKa && (
-                              <p
-                                onClick={handleSelectSegment}
-                                style={{ fontSize: `${Math.round(12 * fontScaleRatio)}px` }}
-                                className="opacity-90 leading-relaxed border-t border-[#8B5A2B]/20 pt-2 mt-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10"
-                              >
-                                {renderTextWithInteractiveCitations(
-                                  rashi.translationKa,
-                                  'რაში',
-                                  rashi.dibburHamatchil,
-                                  `commentary-card-rashi-${rashi.id}`,
-                                  rashi.id
-                                )}
-                              </p>
-                            )}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.article>
-                );
-              })}
-            </>
-          )}
-
-        {/* ======================================================================= */}
-        {/* SECTION C: ALL OTHER SEFARIA COMMENTARY CARDS IN RESPONSIVE CSS GRID    */}
-        {/* ======================================================================= */}
-        {(activeExplorerTab === 'all' || activeExplorerTab === 'other') && (
-          <>
-            <div className="col-span-full flex items-center justify-between gap-2 pt-3 border-t border-[#8B5A2B]/25">
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-xs sm:text-sm font-black text-[#B8860B]">
-                  שאר מפרשי הדף • სეფარიას სხვა კომენტატორები ({filteredCommentaries.length})
-                </h4>
+              {/* Category Selector */}
+              <div className="md:col-span-4 min-w-0">
+                <SearchableSelect
+                  label="კატეგორია (קטגוריה)"
+                  value={selectedCategory}
+                  options={categoryOptions}
+                  onChange={(val) => {
+                    setSelectedCategory(val);
+                    setVisibleCommCount(24);
+                  }}
+                  placeholder="აირჩიეთ კატეგორია..."
+                  isDark={isDark}
+                />
               </div>
             </div>
 
-            {filteredCommentaries.slice(0, visibleCommCount).map((comm, commIdx) => {
-              const entryKey = `comm-${comm.id}`;
-              const isExpanded = !collapsedEntryIds[entryKey];
-
-              const georgianText =
-                commGeorgianMap[comm.id] ||
-                (!containsLatinButNoGeorgian(comm.translationKa || '')
-                  ? comm.translationKa
-                  : `${comm.commentatorKa} — ${comm.categoryKa}`);
-
-              const interactiveSent = makeInteractiveSentence(
-                `sefaria-comm-${comm.id}`,
-                'meforshim',
-                comm.he,
-                georgianText || comm.commentatorKa,
-                `${comm.commentatorKa} (${comm.ref}) — ${comm.categoryKa}`,
-                comm.anchorText,
-                comm.commentatorHe,
-                comm.commentatorKa
-              );
-
-              const isTargetHighlighted = deepLinkedSentenceId === interactiveSent.id;
-              const isCommCrossLinked =
-                isTargetHighlighted ||
-                (liveCrossHighlightEnabled && crossLinkedIds.has(interactiveSent.id));
-
-              const handleSelectCommSegment = (e: React.MouseEvent<HTMLElement>) => {
-                const targetEl = e.currentTarget;
-                onSetDeepLinkedSentenceId(interactiveSent.id);
-                onHoverSentence(interactiveSent);
-                const rect = targetEl.getBoundingClientRect();
-                if (typeof window !== 'undefined' && rect.bottom > window.innerHeight * 0.44) {
-                  const deltaY = rect.top - 84;
-                  if (Math.abs(deltaY) > 12) {
-                    window.scrollBy({ top: deltaY, behavior: 'smooth' });
-                  }
-                }
-                const leadWord =
-                  comm.anchorText ||
-                  (comm.he || '').split(/\s+/)[0] ||
-                  comm.commentatorHe;
-                onSelectWordOrSentence?.(leadWord, interactiveSent, rect, 'sentence-ka');
-                onOpenWordNote?.();
-              };
-
-              return (
-                <motion.article
-                  layout="position"
-                  key={comm.id}
-                  id={`commentary-card-comm-${comm.id}`}
-                  data-commentary-card="sefaria-commentary"
-                  onMouseEnter={() => {
-                    if (liveCrossHighlightEnabled) {
-                      onHoverSentence(interactiveSent);
-                    }
-                  }}
-                  className={`relative min-w-0 max-w-full overflow-hidden break-words rounded-2xl border p-4 sm:p-5 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-start ${
-                    isTargetHighlighted ? 'z-30 ' : 'z-0 hover:z-10 '
-                  }${
-                    isCommCrossLinked
-                      ? isDark
-                        ? 'bg-[#2E2012] border-[#FDE68A] ring-2 ring-[#FDE68A]/65'
-                        : 'bg-[#FEF3C7] border-[#B45309] ring-2 ring-[#B45309]/50'
-                      : isDark
-                        ? 'bg-[#1D130D]/95 border-[#5C3A21] hover:border-[#C49A6C]'
-                        : 'bg-[#FAF3E4] border-[#8B5A2B]/45 hover:border-[#6B4226]'
-                  }`}
-                >
-                  {/* Clickable Card Header for Smooth Framer Motion Expand/Collapse */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-expanded={isExpanded}
-                    onClick={() => toggleEntryExpanded(entryKey)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        toggleEntryExpanded(entryKey);
-                      }
-                    }}
-                    className={`flex items-start justify-between gap-2.5 cursor-pointer select-none ${
-                      isExpanded ? 'pb-3 border-b border-[#8B5A2B]/25' : ''
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1 flex-wrap">
-                      <span
-                        className={`text-xs font-extrabold break-words ${
-                          isDark ? 'text-[#EED9B9]' : 'text-[#3B2313]'
-                        }`}
-                      >
-                        {comm.commentatorKa}
-                      </span>
-                      <span className="text-[11px] opacity-70 truncate">
-                        · {comm.categoryKa}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <span
-                        dir="rtl"
-                        className={`text-xs font-serif font-bold px-2 py-0.5 rounded ${
-                          isDark
-                            ? 'bg-[#362519] text-[#EED9B9]'
-                            : 'bg-[#E5D6BC] text-[#3B2313]'
-                        }`}
-                      >
-                        {comm.heRef || comm.commentatorHe}
-                      </span>
-                      <WindowsWindowControls
-                        isMinimized={!isExpanded}
-                        onToggleMinimize={() => toggleEntryExpanded(entryKey)}
-                        isMaximized={false}
-                        onToggleMaximize={() =>
-                          onOpenSectionFullscreen(
-                            comm.id,
-                            comm.heRef || comm.commentatorHe,
-                            comm.commentatorKa,
-                            [interactiveSent],
-                            true
-                          )
-                        }
-                        isDark={isDark}
-                        size="sm"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Framer Motion Smooth Height & Graceful Fade-In/Out Animation for Commentary Body */}
-                  <AnimatePresence initial={false}>
-                    {isExpanded && (
-                      <motion.div
-                        key="comm-body"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{
-                          height: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
-                          opacity: { duration: 0.22, ease: 'easeInOut' },
-                        }}
-                        className="min-w-0"
-                      >
-                        <div className="pt-3 max-h-[340px] overflow-y-auto overscroll-contain pr-1 break-words">
-                          <div
-                            dir="rtl"
-                            onClick={handleSelectCommSegment}
-                            style={{ fontSize: `${Math.round(14.5 * fontScaleRatio)}px` }}
-                            className={`leading-relaxed text-justify mb-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10 ${
-                              isDark ? 'text-[#FAF5EB]' : 'text-[#1F140B]'
-                            }`}
-                          >
-                            {renderInlineInteractiveWords(interactiveSent, true, false)}
-                          </div>
-
-                          {georgianText && (
-                            <p
-                              onClick={handleSelectCommSegment}
-                              style={{ fontSize: `${Math.round(12 * fontScaleRatio)}px` }}
-                              className="opacity-90 leading-relaxed border-t border-[#8B5A2B]/20 pt-2 mt-2 break-words cursor-pointer rounded-lg p-1 -m-1 transition-colors hover:bg-amber-500/10"
-                            >
-                              {renderTextWithInteractiveCitations(
-                                georgianText,
-                                comm.commentatorKa,
-                                comm.anchorText || comm.heRef,
-                                `commentary-card-comm-${comm.id}`,
-                                interactiveSent.id
-                              )}
-                            </p>
-                          )}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </motion.article>
-              );
-            })}
-
-            {filteredCommentaries.length > visibleCommCount && (
-              <div className="col-span-full mt-2 text-center">
+            {/* Active Filter Reset Strip */}
+            {hasActiveFilters && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className={mutedText}>
+                  ნაპოვნია: <strong className="tabular-nums">{activeTabResultCount}</strong> კომენტარი
+                </span>
                 <button
                   type="button"
-                  onClick={() => setVisibleCommCount((prev) => prev + 30)}
-                  className="px-5 py-2.5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold cursor-pointer transition-all shadow-sm"
+                  onClick={handleResetFilters}
+                  className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isDark
+                      ? 'border-[#C49A6C]/30 text-[#F5B951] hover:bg-white/5'
+                      : 'border-[#8B5A2B]/30 text-[#8B4D18] hover:bg-black/5'
+                  }`}
                 >
-                  მაჩვენე მეტი კომენტარი ({filteredCommentaries.length - visibleCommCount} დარჩენილია)
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ფილტრების გასუფთავება</span>
                 </button>
               </div>
             )}
-          </>
+
+            {/* Empty State When Active Tab Has 0 Commentaries */}
+            {activeTabResultCount === 0 ? (
+              <div className={`rounded-xl border border-dashed p-6 text-center space-y-3 ${subtleSurface}`}>
+                <BookOpen className={`w-6 h-6 mx-auto opacity-60 ${accentText}`} />
+                <p className="text-sm font-semibold">
+                  {hasActiveFilters
+                    ? 'მოძიებული ფილტრებით კომენტარები ვერ მოიძებნა'
+                    : 'ამ კატეგორიაში კომენტარები ჯერ არ არის ჩატვირთული'}
+                </p>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold cursor-pointer"
+                  >
+                    ფილტრების გასუფთავება
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-5 min-w-0">
+                {/* =========================================================== */}
+                {/* SECTION A: TOSAFOT COMMENTARY CARDS                         */}
+                {/* =========================================================== */}
+                {(activeExplorerTab === 'all' || activeExplorerTab === 'tosafot') &&
+                  filteredTosafot.length > 0 && (
+                    <div className="space-y-3 min-w-0">
+                      <div className={`flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t ${hairlineRule}`}>
+                        <h4 className={`text-sm font-bold ${accentText}`}>
+                          თოსაფოთი ·{' '}
+                          <span dir="rtl" lang="he" className="below-daf-rtl-wrap font-serif">
+                            תוספות
+                          </span>{' '}
+                          <span className="tabular-nums opacity-80">({filteredTosafot.length})</span>
+                        </h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3.5 min-w-0">
+                        {filteredTosafot.map((tos, idx) => {
+                          const entryKey = `tos-${tos.id}`;
+                          const isExpanded = !collapsedEntryIds[entryKey];
+                          const isTargetHighlighted = deepLinkedSentenceId === tos.id;
+                          const isCrossLinked =
+                            isTargetHighlighted ||
+                            (liveCrossHighlightEnabled && crossLinkedIds.has(tos.id));
+                          const letterHe = HEBREW_INDEX_LETTERS[idx] || String(idx + 1);
+                          const combinedLen =
+                            (tos.hebrewText?.length || 0) + (tos.translationKa?.length || 0);
+                          const isVeryLong = combinedLen > LONG_COMMENTARY_CHAR_LIMIT;
+                          const isFullyShown = Boolean(expandedLongEntries[entryKey]);
+
+                          const handleSelectSegment = (e: React.MouseEvent<HTMLElement>) => {
+                            const targetEl = e.currentTarget;
+                            onSetDeepLinkedSentenceId(tos.id);
+                            onHoverSentence(tos);
+                            const rect = targetEl.getBoundingClientRect();
+                            const leadWord =
+                              tos.dibburHamatchil ||
+                              (tos.hebrewText || '').split(/\s+/)[0] ||
+                              'תוספות';
+                            onSelectWordOrSentence?.(leadWord, tos, rect, 'sentence-ka');
+                            onOpenWordNote?.();
+                          };
+
+                          return (
+                            <article
+                              key={tos.id}
+                              id={`commentary-card-tos-${tos.id}`}
+                              data-commentary-card="tosafot"
+                              onMouseEnter={() => {
+                                if (liveCrossHighlightEnabled) onHoverSentence(tos);
+                              }}
+                              className={`min-w-0 max-w-full rounded-2xl border p-4 sm:p-5 transition-colors flex flex-col gap-3 ${
+                                isCrossLinked
+                                  ? isDark
+                                    ? 'bg-[#2E2012] border-[#F5B951] ring-1 ring-[#F5B951]/55'
+                                    : 'bg-[#FEF7E6] border-[#B45309] ring-1 ring-[#B45309]/40'
+                                  : cardSurface
+                              }`}
+                            >
+                              {/* Clean Card Header — zero overlap on mobile */}
+                              <div className={`flex items-start justify-between gap-2.5 ${isExpanded ? `pb-3 border-b ${hairlineRule}` : ''}`}>
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() => toggleEntryExpanded(entryKey)}
+                                  className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <span
+                                    dir="rtl"
+                                    className="w-7 h-7 rounded-lg bg-[#6B4226] text-[#FAF5EB] font-serif text-xs font-bold flex items-center justify-center shrink-0 mt-0.5"
+                                  >
+                                    {letterHe}
+                                  </span>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="text-xs font-bold">
+                                      თოსაფოთი
+                                    </div>
+                                    {tos.dibburHamatchil && (
+                                      <div
+                                        dir="rtl"
+                                        lang="he"
+                                        className={`font-serif text-sm font-bold text-right leading-snug break-words ${accentText}`}
+                                      >
+                                        ד״ה {tos.dibburHamatchil}
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenSectionFullscreen(
+                                        tos.id,
+                                        tos.dibburHamatchil ? `תוספות ד״ה ${tos.dibburHamatchil}` : 'תוספות',
+                                        'თოსაფოთი',
+                                        [tos],
+                                        true
+                                      )
+                                    }
+                                    title="მთელ ეკრანზე გახსნა"
+                                    aria-label="თოსაფოთის მთელ ეკრანზე გახსნა"
+                                    className={iconButtonClass}
+                                  >
+                                    <Maximize2 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEntryExpanded(entryKey)}
+                                    aria-expanded={isExpanded}
+                                    title={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    aria-label={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    className={iconButtonClass}
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Card Body — smooth flow, zero nested scroll traps */}
+                              <AnimatePresence initial={false}>
+                                {isExpanded && (
+                                  <motion.div
+                                    key="tosafot-body"
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1 }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    transition={{ duration: animDuration, ease: [0.22, 1, 0.36, 1] }}
+                                    className="overflow-hidden min-w-0"
+                                  >
+                                    <div className="space-y-3 min-w-0">
+                                      <div
+                                        className={`space-y-3 min-w-0 ${
+                                          isVeryLong && !isFullyShown
+                                            ? 'relative max-h-[260px] overflow-hidden'
+                                            : ''
+                                        }`}
+                                      >
+                                        <div
+                                          dir="rtl"
+                                          lang="he"
+                                          onClick={handleSelectSegment}
+                                          style={{ fontSize: `${Math.round(15 * fontScaleRatio)}px` }}
+                                          className="font-serif text-right leading-[1.85] break-words cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10"
+                                        >
+                                          {renderInlineInteractiveWords(tos, true, false)}
+                                        </div>
+
+                                        {tos.translationKa && (
+                                          <p
+                                            dir="ltr"
+                                            lang="ka"
+                                            onClick={handleSelectSegment}
+                                            style={{ fontSize: `${Math.round(13 * fontScaleRatio)}px` }}
+                                            className={`text-left leading-relaxed border-t pt-2.5 break-words [overflow-wrap:anywhere] cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10 ${hairlineRule}`}
+                                          >
+                                            {renderTextWithInteractiveCitations(
+                                              tos.translationKa,
+                                              'თოსაფოთი',
+                                              tos.dibburHamatchil,
+                                              `commentary-card-tos-${tos.id}`,
+                                              tos.id
+                                            )}
+                                          </p>
+                                        )}
+
+                                        {isVeryLong && !isFullyShown && (
+                                          <div
+                                            aria-hidden="true"
+                                            className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t ${
+                                              isDark
+                                                ? 'from-[#251B14] to-transparent'
+                                                : 'from-[#FFFDF8] to-transparent'
+                                            }`}
+                                          />
+                                        )}
+                                      </div>
+
+                                      {isVeryLong && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedLongEntries((prev) => ({
+                                              ...prev,
+                                              [entryKey]: !prev[entryKey],
+                                            }))
+                                          }
+                                          className={`min-h-[34px] text-xs font-bold hover:underline cursor-pointer ${accentText}`}
+                                        >
+                                          {isFullyShown ? 'შეკეცვა' : 'სრულად წაკითხვა'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                {/* =========================================================== */}
+                {/* SECTION B: RASHI COMMENTARY CARDS                           */}
+                {/* =========================================================== */}
+                {(activeExplorerTab === 'all' || activeExplorerTab === 'rashi') &&
+                  filteredRashi.length > 0 && (
+                    <div className="space-y-3 min-w-0">
+                      <div className={`flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t ${hairlineRule}`}>
+                        <h4 className={`text-sm font-bold ${accentText}`}>
+                          რაშის კომენტარი ·{' '}
+                          <span dir="rtl" lang="he" className="below-daf-rtl-wrap font-serif">
+                            פירוש רש״י
+                          </span>{' '}
+                          <span className="tabular-nums opacity-80">({filteredRashi.length})</span>
+                        </h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3.5 min-w-0">
+                        {filteredRashi.map((rashi, idx) => {
+                          const entryKey = `rashi-${rashi.id}`;
+                          const isExpanded = !collapsedEntryIds[entryKey];
+                          const isTargetHighlighted = deepLinkedSentenceId === rashi.id;
+                          const isCrossLinked =
+                            isTargetHighlighted ||
+                            (liveCrossHighlightEnabled && crossLinkedIds.has(rashi.id));
+                          const letterHe = HEBREW_INDEX_LETTERS[idx] || String(idx + 1);
+                          const combinedLen =
+                            (rashi.hebrewText?.length || 0) + (rashi.translationKa?.length || 0);
+                          const isVeryLong = combinedLen > LONG_COMMENTARY_CHAR_LIMIT;
+                          const isFullyShown = Boolean(expandedLongEntries[entryKey]);
+
+                          const handleSelectSegment = (e: React.MouseEvent<HTMLElement>) => {
+                            const targetEl = e.currentTarget;
+                            onSetDeepLinkedSentenceId(rashi.id);
+                            onHoverSentence(rashi);
+                            const rect = targetEl.getBoundingClientRect();
+                            const leadWord =
+                              rashi.dibburHamatchil ||
+                              (rashi.hebrewText || '').split(/\s+/)[0] ||
+                              'רש״י';
+                            onSelectWordOrSentence?.(leadWord, rashi, rect, 'sentence-ka');
+                            onOpenWordNote?.();
+                          };
+
+                          return (
+                            <article
+                              key={rashi.id}
+                              id={`commentary-card-rashi-${rashi.id}`}
+                              data-commentary-card="rashi"
+                              onMouseEnter={() => {
+                                if (liveCrossHighlightEnabled) onHoverSentence(rashi);
+                              }}
+                              className={`min-w-0 max-w-full rounded-2xl border p-4 sm:p-5 transition-colors flex flex-col gap-3 ${
+                                isCrossLinked
+                                  ? isDark
+                                    ? 'bg-[#2E2012] border-[#F5B951] ring-1 ring-[#F5B951]/55'
+                                    : 'bg-[#FEF7E6] border-[#B45309] ring-1 ring-[#B45309]/40'
+                                  : cardSurface
+                              }`}
+                            >
+                              <div className={`flex items-start justify-between gap-2.5 ${isExpanded ? `pb-3 border-b ${hairlineRule}` : ''}`}>
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() => toggleEntryExpanded(entryKey)}
+                                  className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <span
+                                    dir="rtl"
+                                    className="w-7 h-7 rounded-lg bg-[#5C3A21] text-[#FAF5EB] font-serif text-xs font-bold flex items-center justify-center shrink-0 mt-0.5"
+                                  >
+                                    {letterHe}
+                                  </span>
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    <div className="text-xs font-bold">
+                                      რაში
+                                    </div>
+                                    {rashi.dibburHamatchil && (
+                                      <div
+                                        dir="rtl"
+                                        lang="he"
+                                        className={`font-serif text-sm font-bold text-right leading-snug break-words ${accentText}`}
+                                      >
+                                        ד״ה {rashi.dibburHamatchil}
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenSectionFullscreen(
+                                        rashi.id,
+                                        rashi.dibburHamatchil ? `רש״י ד״ה ${rashi.dibburHamatchil}` : 'רש״י',
+                                        'რაშის კომენტარი',
+                                        [rashi],
+                                        true
+                                      )
+                                    }
+                                    title="მთელ ეკრანზე გახსნა"
+                                    aria-label="რაშის მთელ ეკრანზე გახსნა"
+                                    className={iconButtonClass}
+                                  >
+                                    <Maximize2 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEntryExpanded(entryKey)}
+                                    aria-expanded={isExpanded}
+                                    title={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    aria-label={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    className={iconButtonClass}
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <AnimatePresence initial={false}>
+                                {isExpanded && (
+                                  <motion.div
+                                    key="rashi-body"
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1 }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    transition={{ duration: animDuration, ease: [0.22, 1, 0.36, 1] }}
+                                    className="overflow-hidden min-w-0"
+                                  >
+                                    <div className="space-y-3 min-w-0">
+                                      <div
+                                        className={`space-y-3 min-w-0 ${
+                                          isVeryLong && !isFullyShown
+                                            ? 'relative max-h-[260px] overflow-hidden'
+                                            : ''
+                                        }`}
+                                      >
+                                        <div
+                                          dir="rtl"
+                                          lang="he"
+                                          onClick={handleSelectSegment}
+                                          style={{ fontSize: `${Math.round(15 * fontScaleRatio)}px` }}
+                                          className="font-serif text-right leading-[1.85] break-words cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10"
+                                        >
+                                          {renderInlineInteractiveWords(rashi, true, false)}
+                                        </div>
+
+                                        {rashi.translationKa && (
+                                          <p
+                                            dir="ltr"
+                                            lang="ka"
+                                            onClick={handleSelectSegment}
+                                            style={{ fontSize: `${Math.round(13 * fontScaleRatio)}px` }}
+                                            className={`text-left leading-relaxed border-t pt-2.5 break-words [overflow-wrap:anywhere] cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10 ${hairlineRule}`}
+                                          >
+                                            {renderTextWithInteractiveCitations(
+                                              rashi.translationKa,
+                                              'რაში',
+                                              rashi.dibburHamatchil,
+                                              `commentary-card-rashi-${rashi.id}`,
+                                              rashi.id
+                                            )}
+                                          </p>
+                                        )}
+
+                                        {isVeryLong && !isFullyShown && (
+                                          <div
+                                            aria-hidden="true"
+                                            className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t ${
+                                              isDark
+                                                ? 'from-[#251B14] to-transparent'
+                                                : 'from-[#FFFDF8] to-transparent'
+                                            }`}
+                                          />
+                                        )}
+                                      </div>
+
+                                      {isVeryLong && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedLongEntries((prev) => ({
+                                              ...prev,
+                                              [entryKey]: !prev[entryKey],
+                                            }))
+                                          }
+                                          className={`min-h-[34px] text-xs font-bold hover:underline cursor-pointer ${accentText}`}
+                                        >
+                                          {isFullyShown ? 'შეკეცვა' : 'სრულად წაკითხვა'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                {/* =========================================================== */}
+                {/* SECTION C: ALL OTHER SEFARIA COMMENTATORS                   */}
+                {/* =========================================================== */}
+                {(activeExplorerTab === 'all' || activeExplorerTab === 'other') &&
+                  filteredCommentaries.length > 0 && (
+                    <div className="space-y-3 min-w-0">
+                      <div className={`flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t ${hairlineRule}`}>
+                        <h4 className={`text-sm font-bold ${accentText}`}>
+                          სხვა კომენტატორები ·{' '}
+                          <span dir="rtl" lang="he" className="below-daf-rtl-wrap font-serif">
+                            שאר מפרשי הדף
+                          </span>{' '}
+                          <span className="tabular-nums opacity-80">({filteredCommentaries.length})</span>
+                        </h4>
+                      </div>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3.5 min-w-0">
+                        {filteredCommentaries.slice(0, visibleCommCount).map((comm) => {
+                          const entryKey = `comm-${comm.id}`;
+                          const isExpanded = !collapsedEntryIds[entryKey];
+
+                          const georgianText =
+                            commGeorgianMap[comm.id] ||
+                            (!containsLatinButNoGeorgian(comm.translationKa || '')
+                              ? comm.translationKa
+                              : `${comm.commentatorKa} — ${comm.categoryKa}`);
+
+                          const interactiveSent = makeInteractiveSentence(
+                            `sefaria-comm-${comm.id}`,
+                            'meforshim',
+                            comm.he,
+                            georgianText || comm.commentatorKa,
+                            `${comm.commentatorKa} (${comm.ref}) — ${comm.categoryKa}`,
+                            comm.anchorText,
+                            comm.commentatorHe,
+                            comm.commentatorKa
+                          );
+
+                          const isTargetHighlighted =
+                            deepLinkedSentenceId === interactiveSent.id;
+                          const isCommCrossLinked =
+                            isTargetHighlighted ||
+                            (liveCrossHighlightEnabled &&
+                              crossLinkedIds.has(interactiveSent.id));
+                          const combinedLen =
+                            (comm.he?.length || 0) + (georgianText?.length || 0);
+                          const isVeryLong = combinedLen > LONG_COMMENTARY_CHAR_LIMIT;
+                          const isFullyShown = Boolean(expandedLongEntries[entryKey]);
+
+                          const handleSelectCommSegment = (
+                            e: React.MouseEvent<HTMLElement>
+                          ) => {
+                            const targetEl = e.currentTarget;
+                            onSetDeepLinkedSentenceId(interactiveSent.id);
+                            onHoverSentence(interactiveSent);
+                            const rect = targetEl.getBoundingClientRect();
+                            const leadWord =
+                              comm.anchorText ||
+                              (comm.he || '').split(/\s+/)[0] ||
+                              comm.commentatorHe;
+                            onSelectWordOrSentence?.(
+                              leadWord,
+                              interactiveSent,
+                              rect,
+                              'sentence-ka'
+                            );
+                            onOpenWordNote?.();
+                          };
+
+                          return (
+                            <article
+                              key={comm.id}
+                              id={`commentary-card-comm-${comm.id}`}
+                              data-commentary-card="sefaria-commentary"
+                              onMouseEnter={() => {
+                                if (liveCrossHighlightEnabled) {
+                                  onHoverSentence(interactiveSent);
+                                }
+                              }}
+                              className={`min-w-0 max-w-full rounded-2xl border p-4 sm:p-5 transition-colors flex flex-col gap-3 ${
+                                isCommCrossLinked
+                                  ? isDark
+                                    ? 'bg-[#2E2012] border-[#F5B951] ring-1 ring-[#F5B951]/55'
+                                    : 'bg-[#FEF7E6] border-[#B45309] ring-1 ring-[#B45309]/40'
+                                  : cardSurface
+                              }`}
+                            >
+                              {/* Clean Stacked Meta Header: commentator + ref NEVER collide with action icons */}
+                              <div className={`flex items-start justify-between gap-2.5 ${isExpanded ? `pb-3 border-b ${hairlineRule}` : ''}`}>
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() => toggleEntryExpanded(entryKey)}
+                                  className="min-w-0 flex-1 text-left space-y-1 cursor-pointer"
+                                >
+                                  <div className="text-xs sm:text-sm font-bold leading-snug break-words">
+                                    {comm.commentatorKa}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                                    <span className={mutedText}>{comm.categoryKa}</span>
+                                    <span className={mutedText} aria-hidden="true">·</span>
+                                    <span
+                                      dir="rtl"
+                                      lang="he"
+                                      className={`below-daf-rtl-wrap font-serif font-semibold ${accentText}`}
+                                    >
+                                      {comm.heRef || comm.commentatorHe}
+                                    </span>
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenSectionFullscreen(
+                                        comm.id,
+                                        comm.heRef || comm.commentatorHe,
+                                        comm.commentatorKa,
+                                        [interactiveSent],
+                                        true
+                                      )
+                                    }
+                                    title="მთელ ეკრანზე გახსნა"
+                                    aria-label={`${comm.commentatorKa} — მთელ ეკრანზე გახსნა`}
+                                    className={iconButtonClass}
+                                  >
+                                    <Maximize2 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEntryExpanded(entryKey)}
+                                    aria-expanded={isExpanded}
+                                    title={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    aria-label={isExpanded ? 'ჩაკეცვა' : 'გაშლა'}
+                                    className={iconButtonClass}
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronUp className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <AnimatePresence initial={false}>
+                                {isExpanded && (
+                                  <motion.div
+                                    key="comm-body"
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1 }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    transition={{ duration: animDuration, ease: [0.22, 1, 0.36, 1] }}
+                                    className="overflow-hidden min-w-0"
+                                  >
+                                    <div className="space-y-3 min-w-0">
+                                      <div
+                                        className={`space-y-3 min-w-0 ${
+                                          isVeryLong && !isFullyShown
+                                            ? 'relative max-h-[260px] overflow-hidden'
+                                            : ''
+                                        }`}
+                                      >
+                                        <div
+                                          dir="rtl"
+                                          lang="he"
+                                          onClick={handleSelectCommSegment}
+                                          style={{ fontSize: `${Math.round(15 * fontScaleRatio)}px` }}
+                                          className="font-serif text-right leading-[1.85] break-words cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10"
+                                        >
+                                          {renderInlineInteractiveWords(
+                                            interactiveSent,
+                                            true,
+                                            false
+                                          )}
+                                        </div>
+
+                                        {georgianText && (
+                                          <p
+                                            dir="ltr"
+                                            lang="ka"
+                                            onClick={handleSelectCommSegment}
+                                            style={{ fontSize: `${Math.round(13 * fontScaleRatio)}px` }}
+                                            className={`text-left leading-relaxed border-t pt-2.5 break-words [overflow-wrap:anywhere] cursor-pointer rounded-xl px-1.5 py-1 transition-colors hover:bg-amber-500/10 ${hairlineRule}`}
+                                          >
+                                            {renderTextWithInteractiveCitations(
+                                              georgianText,
+                                              comm.commentatorKa,
+                                              comm.anchorText || comm.heRef,
+                                              `commentary-card-comm-${comm.id}`,
+                                              interactiveSent.id
+                                            )}
+                                          </p>
+                                        )}
+
+                                        {isVeryLong && !isFullyShown && (
+                                          <div
+                                            aria-hidden="true"
+                                            className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t ${
+                                              isDark
+                                                ? 'from-[#251B14] to-transparent'
+                                                : 'from-[#FFFDF8] to-transparent'
+                                            }`}
+                                          />
+                                        )}
+                                      </div>
+
+                                      {isVeryLong && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedLongEntries((prev) => ({
+                                              ...prev,
+                                              [entryKey]: !prev[entryKey],
+                                            }))
+                                          }
+                                          className={`min-h-[34px] text-xs font-bold hover:underline cursor-pointer ${accentText}`}
+                                        >
+                                          {isFullyShown ? 'შეკეცვა' : 'სრულად წაკითხვა'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </article>
+                          );
+                        })}
+                      </div>
+
+                      {filteredCommentaries.length > visibleCommCount && (
+                        <div className="pt-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCommCount((prev) => prev + 30)}
+                            className="min-h-[44px] px-5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold cursor-pointer transition-colors shadow-xs"
+                          >
+                            მაჩვენე მეტი კომენტარი ({filteredCommentaries.length - visibleCommCount} დარჩენილია)
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
+          </div>
         )}
-        </>
-        )}
-      </div>
+      </section>
     </div>
   );
 });

@@ -265,7 +265,7 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
   // Listen for direct jump-to-target events from small index markers (e.g. (א) -> הגהות הב"ח) or external reset requests
   useEffect(() => {
     const onFocusTargetPct = (e: Event) => {
-      const detail = (e as CustomEvent<{ ox: number; oy: number; targetScale?: number; scrollHandled?: boolean; keepScale?: boolean }>).detail;
+      const detail = (e as CustomEvent<{ ox: number; oy: number; targetScale?: number; scrollHandled?: boolean; keepScale?: boolean; spanWidthPct?: number }>).detail;
       if (!detail) return;
       // keepScale: only re-centre horizontally when the reader has already zoomed in.
       if (detail.keepScale && scale <= 1.02) return;
@@ -282,8 +282,17 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
       // Vertical alignment is handled cleanly by container scrolling (scrollTop / window.scrollTo)
       // while horizontal pan smoothly centers the target column when zoomed.
       const hasZoom = typeof detail.targetScale === 'number' && detail.targetScale > 1.05;
-      const nextScale = hasZoom ? Math.max(scale > 1.05 ? scale : 1.25, detail.targetScale || 1.25) : 1;
-      const targetPanX = nextScale > 1.02 ? (0.5 - ox / 100) * baseW * nextScale : 0;
+      let nextScale = hasZoom ? Math.max(scale > 1.05 ? scale : 1.25, detail.targetScale || 1.25) : 1;
+      if (nextScale > 1.02 && typeof detail.spanWidthPct === 'number' && detail.spanWidthPct > 5) {
+        // Guarantee the full Rashi/Tosafot column width fits inside viewport horizontally without clipping
+        const maxFitScale = Math.max(1.0, 94 / Math.min(96, detail.spanWidthPct));
+        nextScale = Math.min(nextScale, maxFitScale);
+        if (nextScale <= 1.03) nextScale = 1;
+      }
+      const rawPanX = nextScale > 1.02 ? (0.5 - ox / 100) * baseW * nextScale : 0;
+      const maxEdgePanX = nextScale > 1.02 ? ((nextScale - 1) * baseW) / 2 : 0;
+      const targetPanX =
+        nextScale > 1.02 ? Math.max(-maxEdgePanX, Math.min(maxEdgePanX, rawPanX)) : 0;
       const targetPanY = nextScale > 1.02 ? (oy / 100) * baseH * (1 - nextScale) : 0;
 
       const clamped = clampPanToContentBounds(targetPanX, targetPanY, nextScale);
@@ -292,6 +301,8 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
       setScale(nextScale);
       if (nextScale > 1.02) {
         setShowResetAfterRelease(true);
+      } else {
+        setShowResetAfterRelease(false);
       }
 
       // The PDF marker owns scrolling after this zoom transition settles.
@@ -438,7 +449,8 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
       d.lastY = t.clientY;
       const dx = t.clientX - d.startX;
       const dy = t.clientY - d.startY;
-      if (Math.hypot(dx, dy) <= 4) return;
+      const panThreshold = (d as any).isNavTarget ? 11 : 5;
+      if (Math.hypot(dx, dy) <= panThreshold) return;
       if (!didMoveDafRef.current) document.body.dataset.talmudPanning = 'true';
       didMoveDafRef.current = true;
       const s = g.scale;
@@ -457,6 +469,8 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
       if (document.querySelector('[data-fullscreen-section-active="true"]')) return;
       if (document.body.dataset.talmudWordSelecting === 'true') return;
       const t = e.touches[0];
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const isNavTarget = Boolean(targetEl?.closest('.talmud-blue-marker, [data-small-marker="true"]'));
       const cur = livePanRef.current || { x: viewStateRef.current.panX, y: viewStateRef.current.panY };
       if (transformElRef.current) transformElRef.current.style.transition = 'none';
       didMoveDafRef.current = false;
@@ -464,7 +478,7 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
         startX: t.clientX, startY: t.clientY, lastX: t.clientX, lastY: t.clientY,
         startPanX: cur.x, startPanY: cur.y, startTime: Date.now(), hadMultiTouch: false,
         baseW: el.clientWidth || window.innerWidth, baseH: el.clientHeight || window.innerHeight,
-        native: true,
+        native: true, isNavTarget,
       } as any;
     };
     const onNativeEnd = (e: TouchEvent) => {
@@ -474,7 +488,9 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
       const moved = didMoveDafRef.current;
       if (moved) {
         lastMoveEndTimestampRef.current = Date.now();
-        setTimeout(() => { delete document.body.dataset.talmudPanning; }, 380);
+        setTimeout(() => { delete document.body.dataset.talmudPanning; }, 160);
+      } else {
+        delete document.body.dataset.talmudPanning;
       }
       const p = livePanRef.current;
       livePanRef.current = null;
@@ -650,7 +666,7 @@ export const Talmud3DViewer: React.FC<Talmud3DViewerProps> = ({
     if (e.touches.length === 0 && typeof document !== 'undefined') {
       setTimeout(() => {
         delete document.body.dataset.talmudPanning;
-      }, 380);
+      }, 160);
     }
     if (pinchRef.current && e.touches.length < 2) {
       pinchRef.current = null;

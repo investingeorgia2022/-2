@@ -107,6 +107,8 @@ interface SmartStudyPanelsProps {
   isDark: boolean;
   uiLang: UILang;
   notes: ScholarNote[];
+  onAddDafNote?: (sectionLabel: string, noteText: string) => void;
+  onUpdateNote?: (id: string, noteText: string, sectionLabel?: string) => void;
   onDeleteNote: (id: string) => void;
   onHighlightSentence: (sentenceId: string | null) => void;
   completedDapim: string[];
@@ -162,6 +164,8 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   isDark,
   uiLang,
   notes,
+  onAddDafNote,
+  onUpdateNote,
   onDeleteNote,
   onHighlightSentence,
   completedDapim,
@@ -179,6 +183,10 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
   const [chavrutaHistory, setChavrutaHistory] = useState<{ q: string; a: string }[]>([]);
   const [chavrutaLoading, setChavrutaLoading] = useState(false);
   const [termFilter, setTermFilter] = useState('');
+  const [quickNoteText, setQuickNoteText] = useState('');
+  const [editingStudyNoteId, setEditingStudyNoteId] = useState<string | null>(null);
+  const [editingStudyNoteText, setEditingStudyNoteText] = useState('');
+  const [studyNotesOnlyCurrentDaf, setStudyNotesOnlyCurrentDaf] = useState(true);
   const [flashcards, setFlashcards] = useState<TalmudFlashcard[]>(() => {
     try {
       const saved = localStorage.getItem('talmud-flashcards-srs-v1');
@@ -1340,71 +1348,215 @@ export const SmartStudyPanels: React.FC<SmartStudyPanelsProps> = ({
           </div>
         )}
 
-        {activeTab === 'notes' && (
-          <div className="space-y-2.5">
-            {notes.length === 0 ? (
-              <div className="text-xs text-center py-8 opacity-75">
-                თქვენ ჯერ არ დაგიმატებიათ პირადი შენიშვნა. დააჭირეთ დაფზე ღილაკს „კომენტარის დამატება“.
+        {activeTab === 'notes' && (() => {
+          const currentDafNotes = notes.filter(
+            (n) => n.tractateId === dafData.tractateId && n.dafId === dafData.dafId
+          );
+          const displayedNotes = studyNotesOnlyCurrentDaf ? currentDafNotes : notes;
+          return (
+          <div className="space-y-3">
+            {/* Scope Filter */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-[#8B5A2B]/35 p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setStudyNotesOnlyCurrentDaf(true)}
+                  className={`min-h-[34px] px-2.5 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                    studyNotesOnlyCurrentDaf
+                      ? 'bg-[#6B4226] text-[#FAF5EB]'
+                      : isDark
+                        ? 'text-[#EED9B9] hover:bg-white/5'
+                        : 'text-[#3B2313] hover:bg-black/5'
+                  }`}
+                >
+                  ამ დაფზე ({currentDafNotes.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudyNotesOnlyCurrentDaf(false)}
+                  className={`min-h-[34px] px-2.5 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                    !studyNotesOnlyCurrentDaf
+                      ? 'bg-[#6B4226] text-[#FAF5EB]'
+                      : isDark
+                        ? 'text-[#EED9B9] hover:bg-white/5'
+                        : 'text-[#3B2313] hover:bg-black/5'
+                  }`}
+                >
+                  ყველა ({notes.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Inline Quick Note Composer */}
+            {onAddDafNote && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = quickNoteText.trim();
+                  if (!trimmed) return;
+                  onAddDafNote('მთლიანი დაფი (כל הדף)', trimmed);
+                  setQuickNoteText('');
+                }}
+                className="space-y-2"
+              >
+                <textarea
+                  rows={2}
+                  dir="auto"
+                  value={quickNoteText}
+                  onChange={(e) => setQuickNoteText(e.target.value)}
+                  placeholder={`დაწერეთ კომენტარი ან შენიშვნა (${tractateNameKa} ${dafData.dafId})...`}
+                  className={`w-full p-3 rounded-xl border text-base sm:text-sm leading-relaxed outline-none resize-y ${
+                    isDark
+                      ? 'bg-[#1D130D] border-[#5C3A21] text-[#FAF5EB] placeholder:text-[#C49A6C]/60'
+                      : 'bg-[#FBF7F0] border-[#CBB89D] text-[#2C1A10] placeholder:text-[#6E472B]/60'
+                  }`}
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={!quickNoteText.trim()}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF5EB] text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    კომენტარის დამატება
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {displayedNotes.length === 0 ? (
+              <div className="text-xs sm:text-sm text-center py-6 px-3 opacity-80 leading-relaxed">
+                {studyNotesOnlyCurrentDaf && notes.length > 0
+                  ? 'ამ დაფზე პირადი შენიშვნები ჯერ არ არის. გადართეთ „ყველა“-ზე ან დაამატეთ ახალი კომენტარი ზემოთ.'
+                  : 'ჯერ არ დაგიმატებიათ პირადი კომენტარი. გამოიყენეთ ზემოთ არსებული ველი პირველი შენიშვნის ჩასაწერად.'}
               </div>
             ) : (
-              notes.map((n) => (
+              displayedNotes.map((n) => {
+                const isEditing = editingStudyNoteId === n.id;
+                return (
                 <div
                   key={n.id}
-                  onClick={() => {
-                    if (n.sentenceId) onHighlightSentence(n.sentenceId);
-                  }}
-                  className={`p-3 rounded-xl border cursor-pointer ${
+                  className={`p-3.5 rounded-xl border space-y-2 ${
                     isDark ? 'bg-[#1D130D] border-[#5C3A21]' : 'bg-[#FBF7F0] border-[#CBB89D]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span
-                      dir="rtl"
-                      className={`font-serif font-bold text-sm ${
-                        isDark ? 'text-[#EED9B9]' : 'text-[#4A2E1B]'
-                      }`}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (n.sentenceId) onHighlightSentence(n.sentenceId);
+                      }}
+                      className="text-left min-w-0 flex-1 cursor-pointer"
                     >
-                      {n.word}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] opacity-60">{n.createdAt}</span>
+                      <div
+                        dir="auto"
+                        className={`font-bold text-xs sm:text-sm break-words ${
+                          isDark ? 'text-[#EED9B9]' : 'text-[#4A2E1B]'
+                        }`}
+                      >
+                        {n.word}
+                      </div>
+                      <div className="text-[11px] opacity-65 mt-0.5">
+                        {n.tractateId.replace(/_/g, ' ')} {n.dafId} · {n.createdAt}
+                        {n.updatedAt ? ' (რედაქტირებულია)' : ''}
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onUpdateNote && !isEditing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStudyNoteId(n.id);
+                            setEditingStudyNoteText(n.noteText);
+                          }}
+                          className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            isDark
+                              ? 'hover:bg-[#6B4226]/30 text-[#EED9B9]'
+                              : 'hover:bg-[#EFE5D0] text-[#5C3A21]'
+                          }`}
+                        >
+                          რედაქტირება
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onClick={() => {
                           setFullscreenModal({
-                            title: `პირადი კომენტარი / შენიშვნა (${n.createdAt})`,
+                            title: `პირადი კომენტარი (${n.createdAt})`,
                             hebrewText: n.hebrewSnippet || n.word,
                             georgianText: n.noteText,
                           });
                         }}
-                        className={`p-1 rounded cursor-pointer ${
+                        className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg cursor-pointer ${
                           isDark
                             ? 'hover:bg-[#6B4226]/30 text-[#EED9B9]'
                             : 'hover:bg-[#EFE5D0] text-[#5C3A21]'
                         }`}
                         title="მთელ ეკრანზე გახსნა"
+                        aria-label="მთელ ეკრანზე გახსნა"
                       >
-                        <Maximize2 className="w-3.5 h-3.5" />
+                        <Maximize2 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteNote(n.id);
-                        }}
-                        className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+                        onClick={() => onDeleteNote(n.id)}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+                        title="კომენტარის წაშლა"
+                        aria-label="კომენტარის წაშლა"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                  <p className="text-xs leading-relaxed font-medium">{n.noteText}</p>
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={3}
+                        dir="auto"
+                        value={editingStudyNoteText}
+                        onChange={(e) => setEditingStudyNoteText(e.target.value)}
+                        className={`w-full p-2.5 rounded-xl border text-base sm:text-sm leading-relaxed outline-none ${
+                          isDark
+                            ? 'bg-[#2A1D14] border-[#8B5A2B] text-[#FAF5EB]'
+                            : 'bg-white border-[#8B5A2B]/50 text-[#2C1A10]'
+                        }`}
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingStudyNoteId(null)}
+                          className="min-h-[36px] px-3 rounded-lg border border-[#8B5A2B]/40 text-xs font-bold cursor-pointer"
+                        >
+                          გაუქმება
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingStudyNoteText.trim()) {
+                              onUpdateNote?.(n.id, editingStudyNoteText.trim());
+                            }
+                            setEditingStudyNoteId(null);
+                          }}
+                          className="min-h-[36px] px-3.5 rounded-lg bg-[#6B4226] text-[#FAF5EB] text-xs font-bold cursor-pointer"
+                        >
+                          შენახვა
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p
+                      dir="auto"
+                      className="text-xs sm:text-sm leading-relaxed font-medium break-words [overflow-wrap:anywhere] whitespace-pre-wrap"
+                    >
+                      {n.noteText}
+                    </p>
+                  )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
           </motion.div>
         )}

@@ -31,6 +31,7 @@ import {
   Trash2,
   Printer,
   Calendar,
+  Settings,
 } from 'lucide-react';
 import { SACRED_REALMS, SacredRealmId, TORAH_BOOKS } from '../data/tanakhAndHalakhaData';
 import { SearchableSelect, SelectOption } from './SearchableSelect';
@@ -701,6 +702,7 @@ interface TopLeftLogoInterfacesMenuProps {
   onOpenGlobe: () => void;
   onOpenAuthModal: () => void;
   onOpenDedicationModal: () => void;
+  onOpenSettings?: () => void;
   isDark: boolean;
 }
 
@@ -712,6 +714,7 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
   onOpenGlobe,
   onOpenAuthModal,
   onOpenDedicationModal,
+  onOpenSettings,
   isDark,
 }) => {
   return (
@@ -764,7 +767,7 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
                 onOpenGlobe();
                 onClose();
               }}
-              className="crystal-action-orb w-full mb-3 p-3 rounded-2xl! flex items-center justify-between gap-2.5 cursor-pointer"
+              className="crystal-action-orb w-full mb-2 p-3 rounded-2xl! flex items-center justify-between gap-2.5 cursor-pointer"
             >
               <div className="flex items-center gap-2.5 text-left min-w-0">
                 <span className="crystal-corner-orb w-8 h-8 shrink-0" data-tone="amber">
@@ -781,6 +784,27 @@ export const TopLeftLogoInterfacesMenu: React.FC<TopLeftLogoInterfacesMenuProps>
                 <Sparkles className="w-3.5 h-3.5" />
               </span>
             </button>
+
+            {onOpenSettings && (
+              <button
+                type="button"
+                data-raw-btn="true"
+                data-tone="amber"
+                onClick={() => {
+                  onClose();
+                  onOpenSettings();
+                }}
+                className="crystal-action-orb w-full mb-2.5 px-3 py-2 rounded-2xl! flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="crystal-corner-orb w-7 h-7 shrink-0" data-tone="amber">
+                    <Settings className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="text-xs font-black truncate">პარამეტრები</span>
+                </div>
+                <span className="text-[10px] font-bold opacity-75 shrink-0">Settings</span>
+              </button>
+            )}
 
             {/* 2. All Sacred Study Interfaces inside recessed crystal trough */}
             <div className="crystal-window-trough rounded-2xl p-1.5 space-y-1.5">

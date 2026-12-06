@@ -52,6 +52,7 @@ export interface AppSettings {
   enableRashiFocusMode?: boolean;
   enableCommentaryJumpSpotlight?: boolean;
   enableDhInteractionDimming?: boolean;
+  enableInPlaceCommentaryPopup?: boolean;
   enableKacunaAutoSpeak?: boolean;
 }
 
@@ -226,6 +227,14 @@ export interface SageBio {
   keyTeachingsKa?: string;
 }
 
+export interface ScholarNoteReply {
+  id: string;
+  text: string;
+  createdAt: string;
+  updatedAt?: string;
+  authorName?: string;
+}
+
 export interface ScholarNote {
   id: string;
   tractateId: string;
@@ -235,6 +244,9 @@ export interface ScholarNote {
   hebrewSnippet: string;
   noteText: string;
   createdAt: string;
+  updatedAt?: string;
+  authorName?: string;
+  replies?: ScholarNoteReply[];
 }
 
 export interface SelectedDafTarget {

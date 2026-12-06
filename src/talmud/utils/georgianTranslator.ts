@@ -160,7 +160,7 @@ const ARAMAIC_HEBREW_SCHOLARLY_GLOSSARY: Record<string, string> = {
   'כהן גדול': 'ქოჰენ გადოლი — უმაღლესი ქოჰენი (כהן גדול)',
   'פתיחת הארון': 'ფეთიხათ ჰაარონი — ჰეხალის / არონ ჰაკოდეშის გახსნა (פתיחת הארון)',
   'פתיחה': 'ფეთიხა (פתיחה)',
-  'אברך': 'აბრეხი — თორის ახალგაზრდა ბრძენი (אברך)',
+  'אברך': 'ავრეხი — თორის ახალგაზრდა ბრძენი (אברך)',
   'ספר תורה': 'სეფერ თორა (ספר תורה)',
   'עליה לתורה': 'ყალია — სეფერ თორაზე ასვლა (עליה לתורה)',
   'מוסיף': 'დამატებითი / მოსიფ (מוסיף)',
@@ -280,7 +280,7 @@ export function normalizeGeorgianJewishTerms(text: string): string {
     .replace(/სიمانიმის/g, 'სიმანიმის')
     .replace(/იაბია ომერ/g, 'იაბიაყ ომერ')
     .replace(/იახვე დაათ/g, 'იახვე დაყათ')
-    .replace(/ეინ მიშპატ/g, 'ყეინ მიშპატ')
+    .replace(/ეინ მიშ[პფ]ატ/g, 'ყეინ მიშფატ')
     .replace(/ეინ იაკოვ/g, 'ყეინ იაყკოვ')
     // Convert any Latin/English scholarly terms directly into Georgian before stripping stray Latin
     .replace(/\bHaKadosh Baruch Hu\b/gi, 'ჰაკადოშ ბარუხ ჰუ')
@@ -329,11 +329,11 @@ export function normalizeGeorgianJewishTerms(text: string): string {
     .replace(/\bOnkelos\b/gi, 'ონკელოსი')
     .replace(/\bRamban\b/gi, 'რამბანი')
     .replace(/\bNachmanides\b/gi, 'რამბანი')
-    .replace(/\bIbn Ezra\b/gi, 'იბნ ეზრა')
-    .replace(/\bBaal HaTurim\b/gi, 'ბაალ ჰატურიმი')
+    .replace(/\bIbn Ezra\b/gi, 'იბნ ყეზრა')
+    .replace(/\bBaal HaTurim\b/gi, 'ბაყალ ჰატურიმი')
     .replace(/\bSforno\b/gi, 'სფორნო')
     .replace(/\bShabbat\b/gi, 'შაბათი')
-    .replace(/\bSukkot\b/gi, 'სუკოთი')
+    .replace(/\bSukkot\b/gi, 'სუქოთი')
     .replace(/\bPesach\b/gi, 'ფესახი')
     .replace(/\bShavuot\b/gi, 'შავუოთი')
     .replace(/\bRosh Hashanah\b/gi, 'როშ ჰაშანა')
@@ -356,13 +356,31 @@ export function normalizeGeorgianJewishTerms(text: string): string {
     .replace(/«\s*»/g, '')
     .replace(/„\s*“/g, '')
     .replace(/""/g, '')
-    // 3. Enforce authentic Georgian Torah & Talmudic specification terminology & strict transliteration rules (ע=ყ, ק=კ, ת=ת, כ=ქ, ב=ბ/ვ, פ=ფ, ט=ט):
+    // 3. Enforce authentic Georgian Torah & Talmudic specification terminology & strict transliteration rules (פ,פּ=ფ, ט=ტ, ק=კ, ח=ხ, ע=ყ, כ=ხ, כּ=ქ, ת=თ, ה=ჰ, ב=ვ, בּ=ბ):
     .replace(/იეჰოშუა\s*\(იესო ნავეს ძე\)/g, 'იეჰოშუაყ')
     .replace(/იესო ნავეს ძე/g, 'იეჰოშუაყ')
     .replace(/იეჰოშუა(?!ყ)/g, 'იეჰოშუაყ')
     .replace(/შულხან არუხ/g, 'შულხან ყარუხ')
     .replace(/იორე დეა/g, 'იორე დეყა')
-    .replace(/ებენ ჰაეზერ/g, 'ებენ ჰაყეზერ')
+    .replace(/ებენ ჰაეზერ/g, 'ევენ ჰაყეზერ')
+    .replace(/ევენ ჰაეზერ/g, 'ევენ ჰაყეზერ')
+    .replace(/ებენ ჰაყეზერ/g, 'ევენ ჰაყეზერ')
+    .replace(/ხოშენ მიშპატ/g, 'ხოშენ მიშფატ')
+    .replace(/ბაალ ჰატურიმ/g, 'ბაყალ ჰატურიმ')
+    .replace(/იბნ ეზრა/g, 'იბნ ყეზრა')
+    .replace(/შაარეი/g, 'შაყარეი')
+    .replace(/\bBen Ish Hai\b/gi, 'ბენ იშ ხაი')
+    .replace(/\bBen Ish Chai\b/gi, 'ბენ იშ ხაი')
+    .replace(/ბენ იშ ჰაი/g, 'ბენ იშ ხაი')
+    .replace(/ქაფ ჰაჰაიმ/g, 'ქაფ ჰახაიმ')
+    .replace(/ორ ჰაჰაიმ/g, 'ორ ჰახაიმ')
+    .replace(/ხაფეც ჰაიმ/g, 'ხაფეც ხაიმ')
+    .replace(/მაჰზორ/g, 'მახზორ')
+    .replace(/პიუტ/g, 'ფიუტ')
+    .replace(/პესახ/g, 'ფესახ')
+    .replace(/პარაშა/g, 'ფარაშა')
+    .replace(/პასუკ/g, 'ფასუკ')
+    .replace(/პურიმ/g, 'ფურიმ')
     .replace(/კოჰენ/g, 'ქოჰენ')
     .replace(/კოენ/g, 'ქოჰენ')
     .replace(/მღვდელმთავარ/g, 'ქოჰენ გადოლ')
@@ -371,7 +389,7 @@ export function normalizeGeorgianJewishTerms(text: string): string {
     .replace(/მღვდელ/g, 'ქოჰენ')
     .replace(/პეტიხა/g, 'ფეთიხა')
     .replace(/ფეტიხა/g, 'ფეთიხა')
-    .replace(/ავრეხ/g, 'აბრეხ')
+    .replace(/აბრეხ/g, 'ავრეხ')
     .replace(/ტერუმა/g, 'თრუმა')
     .replace(/თერუმა/g, 'თრუმა')
     .replace(/ტეფილინ/g, 'თფილინ')
@@ -783,10 +801,10 @@ const HEBREW_ABBREV_TRANSLIT_MAP: Record<string, string> = {
   'שו״ע': 'შულხან ყარუხი',
   'או״ח': 'ორახ ხაიმი',
   'יו״ד': 'იორე დეყა',
-  'אה״ע': 'ებენ ჰაყეზერი',
+  'אה״ע': 'ევენ ჰაყეზერი',
   'חו״מ': 'ხოშენ მიშფატი',
   'ב״ק': 'ბაბა კამა',
-  'ב״מ': 'ბაბა მეციყა',
+  'ב״מ': 'ბავა მეციყა',
   'ב״ב': 'ბაბა ბათრა',
   'ע״ז': 'ყავოდა ზარა',
   'מ״ק': 'მოყედ კატანი',
@@ -1076,7 +1094,7 @@ const UNVOCALIZED_PHONETIC_LEXICON: Record<string, string> = {
   סוטה: 'სოტა',
   גיטין: 'გიტინ',
   קידושין: 'კიდუშინ',
-  בבא: 'ბაბა',
+  בבא: 'ბავა',
   קמא: 'კამა',
   מציעא: 'მეციყა',
   בתרא: 'ბათრა',
@@ -1216,12 +1234,18 @@ function transliterateSingleHebrewToken(token: string): string {
     return SIDDUR_WORD_LEXICON[rawUnvocalized].translitKa;
   }
 
-  // 2. Check exact unvocalized lexicon
+  // 2. If the token has Nikud (vowel points \u05B0-\u05BC, \u05C1-\u05C2), parse with full Nikud fidelity before unvocalized fallbacks!
+  const hasNikud = /[\u05B0-\u05BC\u05C1\u05C2]/.test(cleanPunct);
+  if (hasNikud) {
+    return transliterateVocalizedHebrew(cleanPunct);
+  }
+
+  // 3. Check exact unvocalized lexicon
   if (UNVOCALIZED_PHONETIC_LEXICON[unvocalized]) {
     return UNVOCALIZED_PHONETIC_LEXICON[unvocalized];
   }
 
-  // 3. Check Prefix + Lexicon Stem (e.g. ו/ה/ב/כ/ל/מ/ש/ד + stem)
+  // 4. Check Prefix + Lexicon Stem (e.g. ו/ה/ב/כ/ל/מ/ש/ד + stem)
   const prefixRules: { prefix: string; ka: string }[] = [
     { prefix: 'ובה', ka: 'უვა' },
     { prefix: 'ולה', ka: 'ულა' },
@@ -1232,7 +1256,7 @@ function transliterateSingleHebrewToken(token: string): string {
     { prefix: 'וב', ka: 'უვ' },
     { prefix: 'ול', ka: 'ულე' },
     { prefix: 'ומ', ka: 'უმი' },
-    { prefix: 'וכ', ka: 'უქე' },
+    { prefix: 'וכ', ka: 'უხე' },
     { prefix: 'וש', ka: 'ვეშე' },
     { prefix: 'וד', ka: 'ვედე' },
     { prefix: 'מה', ka: 'მეჰა' },
@@ -1258,12 +1282,6 @@ function transliterateSingleHebrewToken(token: string): string {
         return `${rule.ka}${UNVOCALIZED_PHONETIC_LEXICON[stem]}`;
       }
     }
-  }
-
-  // 4. If the token has Nikud (vowel points \u05B0-\u05BC, \u05C1-\u05C2), parse with full Nikud fidelity!
-  const hasNikud = /[\u05B0-\u05BC\u05C1\u05C2]/.test(cleanPunct);
-  if (hasNikud) {
-    return transliterateVocalizedHebrew(cleanPunct);
   }
 
   // 5. Unvocalized Phonotactic Reconstructor (for any Hebrew/Aramaic word without Nikud)
@@ -1341,8 +1359,8 @@ function transliterateVocalizedHebrew(vocalized: string): string {
       }
     }
 
-    // Silent final ה or א without mappik
-    if ((base === 'ה' || base === 'א') && isLast && !marks) {
+    // Silent final ה or א without mappik (never silent when standalone initial letter)
+    if ((base === 'ה' || base === 'א') && !isFirst && isLast && !marks) {
       if (!/[აეიოუ]$/.test(result)) {
         result += 'ა';
       }
@@ -1355,7 +1373,7 @@ function transliterateVocalizedHebrew(vocalized: string): string {
         cons = '';
         break;
       case 'ב':
-        cons = hasDagesh || isFirst ? 'ბ' : 'ვ';
+        cons = hasDagesh ? 'ბ' : 'ვ';
         break;
       case 'ג':
         cons = 'გ';
@@ -1382,10 +1400,10 @@ function transliterateVocalizedHebrew(vocalized: string): string {
         cons = vowel ? 'ი' : isFirst ? 'ი' : 'ი';
         break;
       case 'כ':
-        cons = hasDagesh || isFirst ? 'ქ' : 'ხ';
+        cons = hasDagesh ? 'ქ' : 'ხ';
         break;
       case 'ך':
-        cons = 'ხ';
+        cons = hasDagesh ? 'ქ' : 'ხ';
         break;
       case 'ל':
         cons = 'ლ';
@@ -1470,17 +1488,18 @@ function reconstructUnvocalizedHebrewTranslit(word: string): string {
 
   const mapConsonant = (ch: string, idx: number): string => {
     const isInitial = idx === 0;
+    const isSingle = len === 1;
     switch (ch) {
       case 'א':
         return '';
       case 'ב':
-        return isInitial ? 'ბ' : 'ვ';
+        return isSingle ? 'ვ' : isInitial ? 'ბ' : 'ვ';
       case 'ג':
         return 'გ';
       case 'ד':
         return 'დ';
       case 'ה':
-        return idx === len - 1 ? '' : 'ჰ';
+        return idx === len - 1 && idx > 0 ? '' : 'ჰ';
       case 'ו':
         return isInitial ? 'ვ' : 'ო';
       case 'ז':
@@ -1492,7 +1511,7 @@ function reconstructUnvocalizedHebrewTranslit(word: string): string {
       case 'י':
         return 'ი';
       case 'כ':
-        return isInitial ? 'ქ' : 'ხ';
+        return isSingle ? 'ხ' : isInitial ? 'ქ' : 'ხ';
       case 'ך':
         return 'ხ';
       case 'ל':
@@ -1528,7 +1547,7 @@ function reconstructUnvocalizedHebrewTranslit(word: string): string {
 
   const isVowelLetter = (ch: string, idx: number): boolean => {
     if (ch === 'א' || ch === 'ע') return true;
-    if (ch === 'ה' && idx === len - 1) return true;
+    if (ch === 'ה' && idx > 0 && idx === len - 1) return true;
     if (ch === 'ו' && idx > 0) return true;
     if (ch === 'י' && idx > 0) return true;
     return false;
@@ -1559,9 +1578,9 @@ function reconstructUnvocalizedHebrewTranslit(word: string): string {
     // Handle vowel letters (matres lectionis)
     if (ch === 'ע') {
       out += 'ყ';
-      if (i === 0 && next !== 'ו' && next !== 'י') {
+      if (len > 1 && i === 0 && next !== 'ו' && next !== 'י') {
         out += 'ა';
-      } else if (!isLast && next !== 'ו' && next !== 'י') {
+      } else if (len > 1 && !isLast && next !== 'ו' && next !== 'י') {
         out += 'ა';
       }
       continue;
@@ -1587,7 +1606,7 @@ function reconstructUnvocalizedHebrewTranslit(word: string): string {
       continue;
     }
 
-    if (ch === 'ה' && isLast) {
+    if (ch === 'ה' && isLast && len > 1) {
       if (!/[აეიოუ]$/.test(out)) out += 'ა';
       continue;
     }

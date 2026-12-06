@@ -925,32 +925,33 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
             onClick={onCloseAddNoteModal}
-            className="fixed inset-0 z-[220] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[220] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-y-auto"
           >
             <motion.div
               key="add-note-modal-card"
               initial={{ opacity: 0, y: 12, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
-              transition={{ duration: 0.28 }}
+              transition={{ duration: 0.24 }}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-lg rounded-2xl border-2 p-5 shadow-2xl space-y-4 ${
+              className={`w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-4 ${
                 isDark
                   ? 'bg-[#1F150E] border-[#C49A6C]/60 text-[#FAF5EB]'
-                  : 'bg-[#F5EBD6] border-[#6E472B] text-[#21160F]'
+                  : 'bg-[#F5EBD6] border-[#6E472B]/70 text-[#21160F]'
               }`}
             >
-              <div className="flex items-center justify-between border-b border-[#8B5A2B]/30 pb-3">
-                <div className="flex items-center gap-2">
-                  <MessageSquarePlus className="w-5 h-5 text-[#8B5A2B]" />
-                  <h3 className="text-base font-black">
-                    კომენტარის / საკუთარი შენიშვნის დამატება
+              <div className="flex items-center justify-between gap-2 border-b border-[#8B5A2B]/30 pb-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageSquarePlus className="w-5 h-5 text-[#8B5A2B] shrink-0" />
+                  <h3 className="text-sm sm:text-base font-bold truncate">
+                    კომენტარის / შენიშვნის დამატება
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={onCloseAddNoteModal}
-                  className="p-1.5 rounded-lg hover:bg-[#6B4226]/20 cursor-pointer"
+                  aria-label="დახურვა"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl hover:bg-[#6B4226]/20 cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -958,7 +959,7 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
 
               <div className="space-y-3">
                 <SearchableSelect
-                  label="აირჩიეთ დაფის სექცია შენიშვნისთვის:"
+                  label="აირჩიეთ დაფის სექცია:"
                   options={[
                     { value: 'მთლიანი დაფი (כל הדף)', badgeHe: 'כל הדף', label: 'მთლიანი დაფი' },
                     { value: 'მიშნა (משנה)', badgeHe: 'משנה', label: 'მიშნის სექცია' },
@@ -973,14 +974,15 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold mb-1.5">
-                    თქვენი კომენტარი / შენიშვნა ({tractateNameKa} {dafData.dafId}):
+                    თქვენი კომენტარი ({tractateNameKa} {dafData.dafId}):
                   </label>
                   <textarea
                     rows={4}
+                    dir="auto"
                     value={customNoteText}
                     onChange={(e) => setCustomNoteText(e.target.value)}
                     placeholder="ჩაწერეთ თქვენი შენიშვნა, ხიდუში ან განმარტება..."
-                    className={`w-full p-3 rounded-xl border text-xs sm:text-sm outline-none ${
+                    className={`w-full p-3 rounded-xl border text-base sm:text-sm leading-relaxed outline-none resize-y ${
                       isDark
                         ? 'bg-[#2A1D14] border-[#5C3A21] text-[#FAF5EB]'
                         : 'bg-[#FAF3E3] border-[#8B5A2B]/50 text-[#21160F]'
@@ -988,23 +990,24 @@ export const TalmudModals: React.FC<TalmudModalsProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-2">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={onCloseAddNoteModal}
-                    className="px-4 py-2 rounded-xl border border-[#8B5A2B]/50 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl border border-[#8B5A2B]/50 text-xs sm:text-sm font-bold cursor-pointer"
                   >
                     გაუქმება
                   </button>
                   <button
                     type="button"
+                    disabled={!customNoteText.trim()}
                     onClick={() => {
                       if (!customNoteText.trim()) return;
                       onAddDafNote(noteSectionTarget, customNoteText.trim());
                       setCustomNoteText('');
                       onCloseAddNoteModal();
                     }}
-                    className="px-5 py-2 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] text-[#FAF5EB] text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] px-5 rounded-xl bg-[#6B4226] hover:bg-[#7D4E2D] disabled:opacity-45 disabled:cursor-not-allowed text-[#FAF5EB] text-xs sm:text-sm font-bold cursor-pointer"
                   >
                     კომენტარის შენახვა
                   </button>

@@ -195,11 +195,12 @@ interface GalacticGlobeAndAiGreeterProps {
  * with Seated Chacham Kacuna inside!
  * ("კაცუნა ჩასვი გლობუსის ნაირ ბურთულაში რომელიც ტრიალობს")
  */
-const LifelikeGlassOrbKacunaAvatar: React.FC<{
+export const LifelikeGlassOrbKacunaAvatar: React.FC<{
   speaking: boolean;
   stopped: boolean;
   sizeClass?: string;
-}> = ({ speaking, stopped, sizeClass = 'w-14 h-14' }) => {
+  children?: React.ReactNode;
+}> = ({ speaking, stopped, sizeClass = 'w-14 h-14', children }) => {
   const backGlobeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const frontGlobeCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -431,108 +432,112 @@ const LifelikeGlassOrbKacunaAvatar: React.FC<{
         className="pointer-events-none absolute inset-0 w-full h-full z-10 rounded-full"
       />
 
-      {/* 2. Seated Chacham Kacuna Inside the Center of the 3D Globe */}
+      {/* 2. Seated Chacham Kacuna (or custom centered emblem) Inside the Center of the 3D Globe */}
       <div
-        className={`relative z-20 w-[76%] h-[76%] flex items-center justify-center transition-transform duration-300 ${
+        className={`relative z-20 ${
+          children ? 'w-full h-full flex-col gap-0.5' : 'w-[76%] h-[76%]'
+        } flex items-center justify-center transition-transform duration-300 ${
           speaking && !stopped ? 'scale-105' : 'scale-100'
         }`}
       >
-        <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
-          <defs>
-            <radialGradient id="kacunaCrystalSkin" cx="46%" cy="38%" r="56%">
-              <stop offset="0%" stopColor="#FFF1DF" />
-              <stop offset="55%" stopColor="#F4CCA4" />
-              <stop offset="100%" stopColor="#D49B6A" />
-            </radialGradient>
-            <linearGradient id="kacunaCrystalBeard" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="70%" stopColor="#F1F5F9" />
-              <stop offset="100%" stopColor="#CBD5E1" />
-            </linearGradient>
-          </defs>
+        {children ?? (
+          <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+            <defs>
+              <radialGradient id="kacunaCrystalSkin" cx="46%" cy="38%" r="56%">
+                <stop offset="0%" stopColor="#FFF1DF" />
+                <stop offset="55%" stopColor="#F4CCA4" />
+                <stop offset="100%" stopColor="#D49B6A" />
+              </radialGradient>
+              <linearGradient id="kacunaCrystalBeard" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="70%" stopColor="#F1F5F9" />
+                <stop offset="100%" stopColor="#CBD5E1" />
+              </linearGradient>
+            </defs>
 
-          {/* Royal Golden Cushion Inside the Globe where Kacuna sits */}
-          <ellipse cx="50" cy="84" rx="28" ry="8" fill="#F59E0B" opacity="0.82" />
-          <ellipse cx="50" cy="82" rx="23" ry="5.5" fill="#FEF08A" opacity="0.92" />
+            {/* Royal Golden Cushion Inside the Globe where Kacuna sits */}
+            <ellipse cx="50" cy="84" rx="28" ry="8" fill="#F59E0B" opacity="0.82" />
+            <ellipse cx="50" cy="82" rx="23" ry="5.5" fill="#FEF08A" opacity="0.92" />
 
-          {/* Seated Body & White-Gold Tallit Robe */}
-          <path
-            d="M26 79 C28 58 38 53 50 53 C62 53 72 58 74 79 Z"
-            fill="#FFFFFF"
-            stroke="#38BDF8"
-            strokeWidth="1.6"
-          />
-          <path d="M35 56 L32 77 M65 56 L68 77" stroke="#0284C7" strokeWidth="2.4" />
-          <path d="M39 55 L50 66 L61 55" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
-
-          {/* Crossed Legs in Seated Posture */}
-          <path
-            d="M28 79 Q50 88 72 79"
-            fill="none"
-            stroke="#1E3A8A"
-            strokeWidth="5"
-            strokeLinecap="round"
-          />
-
-          {/* Open Golden Sefer / Book on Lap */}
-          <rect
-            x="35"
-            y="66"
-            width="30"
-            height="11"
-            rx="2"
-            fill="#FFFBEB"
-            stroke="#D97706"
-            strokeWidth="1.5"
-          />
-          <line x1="50" y1="66" x2="50" y2="77" stroke="#D97706" strokeWidth="1.3" />
-
-          {/* Seated Scholar Head */}
-          <circle
-            cx="50"
-            cy="35"
-            r="15.5"
-            fill="url(#kacunaCrystalSkin)"
-            stroke="#C28858"
-            strokeWidth="1"
-          />
-
-          {/* Golden-Crowned Velvet Kippah */}
-          <path
-            d="M34 29 Q50 13 66 29 Z"
-            fill="#1E3A8A"
-            stroke="#FBBF24"
-            strokeWidth="1.8"
-          />
-          <circle cx="50" cy="19.5" r="2.3" fill="#FEF08A" />
-
-          {/* Twinkling Eyes */}
-          <circle cx="44" cy="34" r="2.1" fill="#0F172A" />
-          <circle cx="56" cy="34" r="2.1" fill="#0F172A" />
-          <circle cx="43.3" cy="33.2" r="0.8" fill="#FFFFFF" />
-          <circle cx="55.3" cy="33.2" r="0.8" fill="#FFFFFF" />
-
-          {/* Flowing White Beard */}
-          <path
-            d="M36 39 C36 54 43 63 50 64 C57 63 64 54 64 39 C59 44 55 45 50 45 C45 45 41 44 36 39 Z"
-            fill="url(#kacunaCrystalBeard)"
-            stroke="#CBD5E1"
-            strokeWidth="0.9"
-          />
-
-          {/* Smiling / Speaking Mouth */}
-          {speaking && !stopped ? (
-            <ellipse cx="50" cy="44.5" rx="3.2" ry="2.1" fill="#991B1B" />
-          ) : (
+            {/* Seated Body & White-Gold Tallit Robe */}
             <path
-              d="M46 44 Q50 47 54 44"
-              fill="none"
-              stroke="#92400E"
+              d="M26 79 C28 58 38 53 50 53 C62 53 72 58 74 79 Z"
+              fill="#FFFFFF"
+              stroke="#38BDF8"
               strokeWidth="1.6"
+            />
+            <path d="M35 56 L32 77 M65 56 L68 77" stroke="#0284C7" strokeWidth="2.4" />
+            <path d="M39 55 L50 66 L61 55" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
+
+            {/* Crossed Legs in Seated Posture */}
+            <path
+              d="M28 79 Q50 88 72 79"
+              fill="none"
+              stroke="#1E3A8A"
+              strokeWidth="5"
               strokeLinecap="round"
             />
-          )}
-        </svg>
+
+            {/* Open Golden Sefer / Book on Lap */}
+            <rect
+              x="35"
+              y="66"
+              width="30"
+              height="11"
+              rx="2"
+              fill="#FFFBEB"
+              stroke="#D97706"
+              strokeWidth="1.5"
+            />
+            <line x1="50" y1="66" x2="50" y2="77" stroke="#D97706" strokeWidth="1.3" />
+
+            {/* Seated Scholar Head */}
+            <circle
+              cx="50"
+              cy="35"
+              r="15.5"
+              fill="url(#kacunaCrystalSkin)"
+              stroke="#C28858"
+              strokeWidth="1"
+            />
+
+            {/* Golden-Crowned Velvet Kippah */}
+            <path
+              d="M34 29 Q50 13 66 29 Z"
+              fill="#1E3A8A"
+              stroke="#FBBF24"
+              strokeWidth="1.8"
+            />
+            <circle cx="50" cy="19.5" r="2.3" fill="#FEF08A" />
+
+            {/* Twinkling Eyes */}
+            <circle cx="44" cy="34" r="2.1" fill="#0F172A" />
+            <circle cx="56" cy="34" r="2.1" fill="#0F172A" />
+            <circle cx="43.3" cy="33.2" r="0.8" fill="#FFFFFF" />
+            <circle cx="55.3" cy="33.2" r="0.8" fill="#FFFFFF" />
+
+            {/* Flowing White Beard */}
+            <path
+              d="M36 39 C36 54 43 63 50 64 C57 63 64 54 64 39 C59 44 55 45 50 45 C45 45 41 44 36 39 Z"
+              fill="url(#kacunaCrystalBeard)"
+              stroke="#CBD5E1"
+              strokeWidth="0.9"
+            />
+
+            {/* Smiling / Speaking Mouth */}
+            {speaking && !stopped ? (
+              <ellipse cx="50" cy="44.5" rx="3.2" ry="2.1" fill="#991B1B" />
+            ) : (
+              <path
+                d="M46 44 Q50 47 54 44"
+                fill="none"
+                stroke="#92400E"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            )}
+          </svg>
+        )}
       </div>
 
       {/* 3. Front Hemisphere of the Rotating 3D Globe (Meridians, Continents & Glass Specular Glint rotating over Kacuna!) */}
@@ -887,7 +892,17 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.slice(0, MAX_ACTIVE_GLOBE_ORBS);
+            let nextList = parsed.slice(0, MAX_ACTIVE_GLOBE_ORBS);
+            const alreadyMigrated = window.localStorage.getItem('crystal_globe_sefaria_orb_added_v1');
+            if (!alreadyMigrated && !nextList.includes('sefaria-ka')) {
+              nextList =
+                nextList.length < MAX_ACTIVE_GLOBE_ORBS
+                  ? ['sefaria-ka', ...nextList]
+                  : ['sefaria-ka', ...nextList.slice(0, MAX_ACTIVE_GLOBE_ORBS - 1)];
+              window.localStorage.setItem('crystal_globe_active_orb_ids_v1', JSON.stringify(nextList));
+              window.localStorage.setItem('crystal_globe_sefaria_orb_added_v1', '1');
+            }
+            return nextList;
           }
         }
       } catch {
@@ -1273,6 +1288,17 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
       window.removeEventListener('click', handleOutsideInteraction);
     };
   }, [kacunaExpanded]);
+
+  useEffect(() => {
+    const handleToggleKacuna = () => {
+      setKacunaStopped(false);
+      setKacunaExpanded((prev) => !prev);
+    };
+    window.addEventListener('talmud-toggle-kacuna', handleToggleKacuna);
+    return () => {
+      window.removeEventListener('talmud-toggle-kacuna', handleToggleKacuna);
+    };
+  }, []);
 
   // Speak Kacuna's Georgian/Hebrew voice using pre-cached Gemini 3.8 TTS WAVs + /api/tts/speak
   const speakKacunaVoice = (options: { text?: string; preset?: string }) => {
@@ -3350,7 +3376,11 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
             style={{
               pointerEvents: 'none',
             }}
-            className={`fixed bottom-[86px] sm:bottom-[92px] left-3 right-3 sm:left-5 sm:right-5 z-[295] flex flex-col items-start gap-2 ${
+            className={`fixed ${
+              activeRealm === 'torah'
+                ? 'bottom-[86px] sm:bottom-[92px]'
+                : 'bottom-[104px] sm:bottom-[116px]'
+            } left-3 right-3 sm:left-5 sm:right-5 z-[295] flex flex-col items-start gap-2 ${
               isAnyBottomSheetExpanded ? 'invisible pointer-events-none' : ''
             }`}
           >
@@ -3549,86 +3579,88 @@ export const GalacticGlobeAndAiGreeter: React.FC<GalacticGlobeAndAiGreeterProps>
               )}
             </AnimatePresence>
 
-            {/* Single Horizontal Row: Kacuna on the LEFT, Round Translucent Crystal Return-to-Top Button on the RIGHT */}
-            <div className="w-full flex items-center justify-between pointer-events-none">
-              {/* LEFT: Floating Kacuna Avatar Orb — Pure Orb, completely without title or text badge */}
+            {/* Single Horizontal Row: Kacuna on the LEFT, Round Translucent Crystal Return-to-Top Button on the RIGHT (only for Torah; integrated in bottom panel on Talmud/Sefaria) */}
+            {activeRealm === 'torah' && (
+              <div className="w-full flex items-center justify-between pointer-events-none">
+                {/* LEFT: Floating Kacuna Avatar Orb — Pure Orb, completely without title or text badge */}
+                <motion.button
+                  type="button"
+                  data-raw-btn="true"
+                  data-flat-btn="true"
+                  data-kacuna-toggle="true"
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  setKacunaExpanded((prev) => !prev);
+                }}
+                aria-label="AI ასისტენტი"
+                className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+              >
+                <LifelikeGlassOrbKacunaAvatar
+                  speaking={kacunaSpeaking}
+                  stopped={kacunaStopped}
+                  sizeClass="w-9 h-9 sm:w-12 sm:h-12"
+                />
+              </motion.button>
+
+              {/* RIGHT: Round, Delicate, Crystal-Transparent Return-to-Top Button (მრგვალი, ნაზი და კრისტალური გამჭვირვალე) */}
               <motion.button
                 type="button"
                 data-raw-btn="true"
                 data-flat-btn="true"
-                data-kacuna-toggle="true"
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                setKacunaExpanded((prev) => !prev);
-              }}
-              aria-label="AI ასისტენტი"
-              className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-            >
-              <LifelikeGlassOrbKacunaAvatar
-                speaking={kacunaSpeaking}
-                stopped={kacunaStopped}
-                sizeClass="w-9 h-9 sm:w-12 sm:h-12"
-              />
-            </motion.button>
-
-            {/* RIGHT: Round, Delicate, Crystal-Transparent Return-to-Top Button (მრგვალი, ნაზი და კრისტალური გამჭვირვალე) */}
-            <motion.button
-              type="button"
-              data-raw-btn="true"
-              data-flat-btn="true"
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('talmud-reset-zoom'));
-                window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                document.documentElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                document.documentElement.scrollTop = 0;
-                document.body.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                document.body.scrollTop = 0;
-                if (document.scrollingElement) {
-                  document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                  document.scrollingElement.scrollTop = 0;
-                }
-                const dafFolio = document.getElementById('talmud-daf-folio-anchor');
-                if (dafFolio) {
-                  dafFolio.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                  dafFolio.scrollTop = 0;
-                }
-                document
-                  .querySelectorAll('[data-daf-scroll-pane="true"], .overflow-y-auto')
-                  .forEach((el) => {
-                    try {
-                      (el as HTMLElement).scrollTo({ top: 0, left: 0, behavior: 'smooth' });
-                      (el as HTMLElement).scrollTop = 0;
-                    } catch {
-                      // ignore
-                    }
-                  });
-                window.dispatchEvent(new CustomEvent('torah-reveal-top-panel'));
-                window.dispatchEvent(new CustomEvent('torah-scroll-to-top'));
-              }}
-              title="თავში დაბრუნება (Return to Top)"
-              aria-label="თავში დაბრუნება"
-              className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-            >
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-1.5 rounded-full blur-[5px] opacity-75"
-                style={{
-                  background:
-                    'radial-gradient(circle, rgba(245,158,11,0.52) 0%, rgba(56,189,248,0.34) 55%, rgba(0,0,0,0) 100%)',
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('talmud-reset-zoom'));
+                  window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                  document.documentElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                  document.documentElement.scrollTop = 0;
+                  document.body.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                  document.body.scrollTop = 0;
+                  if (document.scrollingElement) {
+                    document.scrollingElement.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                    document.scrollingElement.scrollTop = 0;
+                  }
+                  const dafFolio = document.getElementById('talmud-daf-folio-anchor');
+                  if (dafFolio) {
+                    dafFolio.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                    dafFolio.scrollTop = 0;
+                  }
+                  document
+                    .querySelectorAll('[data-daf-scroll-pane="true"], .overflow-y-auto')
+                    .forEach((el) => {
+                      try {
+                        (el as HTMLElement).scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                        (el as HTMLElement).scrollTop = 0;
+                      } catch {
+                        // ignore
+                      }
+                    });
+                  window.dispatchEvent(new CustomEvent('torah-reveal-top-panel'));
+                  window.dispatchEvent(new CustomEvent('torah-scroll-to-top'));
                 }}
-              />
-              <span className="crystal-orb relative z-10 w-full h-full rounded-full flex flex-col items-center justify-center gap-0.5">
-                <ArrowUp className="w-4 h-4 stroke-[2.2] shrink-0" />
-                <span className="text-[8px] font-bold tracking-tight leading-none">
-                  თავში
+                title="თავში დაბრუნება (Return to Top)"
+                aria-label="თავში დაბრუნება"
+                className="pointer-events-auto relative w-9 h-9 sm:w-12 sm:h-12 cursor-pointer rounded-full focus:outline-none group shrink-0 shadow-[0_6px_18px_rgba(14,116,144,0.16)] flex items-center justify-center opacity-90 hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1.5 rounded-full blur-[5px] opacity-75"
+                  style={{
+                    background:
+                      'radial-gradient(circle, rgba(245,158,11,0.52) 0%, rgba(56,189,248,0.34) 55%, rgba(0,0,0,0) 100%)',
+                  }}
+                />
+                <span className="crystal-orb relative z-10 w-full h-full rounded-full flex flex-col items-center justify-center gap-0.5">
+                  <ArrowUp className="w-4 h-4 stroke-[2.2] shrink-0" />
+                  <span className="text-[8px] font-bold tracking-tight leading-none">
+                    თავში
+                  </span>
                 </span>
-              </span>
-            </motion.button>
-          </div>
-        </motion.div>
+              </motion.button>
+              </div>
+            )}
+          </motion.div>
         </>
       )}
     </AnimatePresence>

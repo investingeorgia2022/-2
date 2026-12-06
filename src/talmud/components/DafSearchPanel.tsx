@@ -279,7 +279,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
             className={`${resolvedIsDark ? 'dark ' : ''}fixed top-0 left-0 right-0 z-[400] w-full`}
           >
             <div className="crystal-window-shell w-full border-x-0! border-t-0! rounded-b-2xl">
-              <div className="crystal-window-header mx-auto flex flex-wrap sm:flex-nowrap min-h-[54px] w-full items-center gap-2 px-2.5 py-1.5 sm:min-h-[58px] sm:px-4 lg:px-6">
+              <div className="crystal-window-header mx-auto flex flex-wrap sm:flex-nowrap min-h-[54px] w-full items-center gap-2 px-2.5 py-2 sm:min-h-[58px] sm:py-1.5 sm:px-4 lg:px-6">
                 <div
                   role="tablist"
                   aria-label="ძებნის არეალი"
@@ -326,7 +326,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
 
                 {searchScopeMode === 'daf' ? (
                   <>
-                    <div className="crystal-window-trough flex min-h-[40px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5">
+                    <div className="crystal-window-trough order-last basis-full sm:order-none sm:basis-auto sm:flex-1 flex min-h-[42px] w-full min-w-0 items-center gap-2 rounded-xl px-3">
                       <Search className={`h-4 w-4 shrink-0 sm:h-5 sm:w-5 ${resolvedIsDark ? 'text-amber-300' : 'text-sky-700'}`} />
                       <input
                         ref={inputRef}
@@ -343,7 +343,7 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                           if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); pick(Math.max(0, active - 1)); }
                         }}
                         placeholder="חפש בדף… / მოძებნე დაფზე"
-                        className={`min-w-0 flex-1 !bg-transparent !border-0 font-serif text-base outline-none ${
+                        className={`min-w-0 flex-1 w-full !bg-transparent !border-0 font-serif text-base outline-none ${
                           resolvedIsDark ? '!text-slate-100 placeholder:!text-sky-200/55' : '!text-[#0F294A] placeholder:!text-[#0F294A]/55'
                         }`}
                       />
@@ -351,29 +351,31 @@ export function DafSearchPanel({ spots, onPick, onHits, showButton = false }: Pr
                         <span className="shrink-0 text-xs font-bold tabular-nums opacity-80" dir="ltr">{active + 1}/{hits.length}</span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      data-raw-btn="true"
-                      aria-label="წინა"
-                      disabled={!hits.length}
-                      onClick={() => pick((active - 1 + hits.length) % hits.length)}
-                      className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ChevronUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      data-raw-btn="true"
-                      aria-label="შემდეგი"
-                      disabled={!hits.length}
-                      onClick={() => pick((active + 1) % hits.length)}
-                      className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ChevronDown className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 mr-auto sm:mr-0 shrink-0">
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        aria-label="წინა"
+                        disabled={!hits.length}
+                        onClick={() => pick((active - 1 + hits.length) % hits.length)}
+                        className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
+                      >
+                        <ChevronUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        data-raw-btn="true"
+                        aria-label="შემდეგი"
+                        disabled={!hits.length}
+                        onClick={() => pick((active + 1) % hits.length)}
+                        className="crystal-corner-orb flex h-9 w-9 shrink-0 items-center justify-center disabled:opacity-35 cursor-pointer"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                      </button>
+                    </div>
                   </>
                 ) : (
-                  <div className="flex flex-1 items-center justify-between gap-2 min-w-0" dir="ltr">
+                  <div className="order-last basis-full sm:order-none sm:basis-auto flex flex-1 items-center justify-between gap-2 min-w-0" dir="ltr">
                     <span className="truncate text-xs font-bold opacity-85">
                       ძიება მთელ შასში (37 ტრაქტატი · მიშნა, გემარა, რაში, თოსაფოთი)
                     </span>

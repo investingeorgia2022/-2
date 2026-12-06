@@ -119,7 +119,12 @@ interface ClassicTalmudDafProps {
   onOpenVoiceNav: () => void;
   onOpenAiNav: () => void;
   onAddDafNote: (sectionLabel: string, noteText: string) => void;
+  onUpdateNote?: (id: string, noteText: string, sectionLabel?: string) => void;
   onDeleteNote: (id: string) => void;
+  onAddNoteReply?: (noteId: string, replyText: string) => void;
+  onUpdateNoteReply?: (noteId: string, replyId: string, replyText: string) => void;
+  onDeleteNoteReply?: (noteId: string, replyId: string) => void;
+  currentUserName?: string;
   isDark: boolean;
   theme?: AppTheme;
   notes: ScholarNote[];
@@ -195,6 +200,7 @@ interface ClassicTalmudDafProps {
   enableRashiFocusMode?: boolean;
   enableCommentaryJumpSpotlight?: boolean;
   enableDhInteractionDimming?: boolean;
+  enableInPlaceCommentaryPopup?: boolean;
   onLoadAdjacentDafContext?: (
     targetDafId: string
   ) => Promise<{ dafExcerptHe: string; dafReferenceKa?: string } | null>;
@@ -302,7 +308,12 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   onPrevAmud,
   onNextAmud,
   onAddDafNote,
+  onUpdateNote,
   onDeleteNote,
+  onAddNoteReply,
+  onUpdateNoteReply,
+  onDeleteNoteReply,
+  currentUserName,
   isDark,
   theme = 'sanctuary-3d',
   notes,
@@ -334,6 +345,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
   enableRashiFocusMode = false,
   enableCommentaryJumpSpotlight = false,
   enableDhInteractionDimming = false,
+  enableInPlaceCommentaryPopup = false,
   onLoadAdjacentDafContext,
   onNavigateToAudioSyncDaf,
 }) => {
@@ -4218,6 +4230,7 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
             enableRashiFocusMode={enableRashiFocusMode}
             enableCommentaryJumpSpotlight={enableCommentaryJumpSpotlight}
             enableDhInteractionDimming={enableDhInteractionDimming}
+            enableInPlaceCommentaryPopup={enableInPlaceCommentaryPopup}
             focusedRashiSegmentId={focusedRashiSegment?.segmentId ?? null}
             onChangeFocusedRashiSegment={setFocusedRashiSegment}
             audioSyncHighlightHotspotIds={audioSyncHighlightIds}
@@ -4262,7 +4275,14 @@ export const ClassicTalmudDaf: React.FC<ClassicTalmudDafProps> = React.memo(({
           tractateNameKa={tractateNameKa}
           isDark={isDark}
           notes={notes}
+          onAddDafNote={onAddDafNote}
+          onUpdateNote={onUpdateNote}
           onDeleteNote={onDeleteNote}
+          onAddNoteReply={onAddNoteReply}
+          onUpdateNoteReply={onUpdateNoteReply}
+          onDeleteNoteReply={onDeleteNoteReply}
+          currentUserName={currentUserName}
+          onNavigateToTractateDaf={onNavigateToTractateDaf}
           onOpenAddNoteModal={() => setAddNoteModalOpen(true)}
           onOpenSectionFullscreen={openSectionFullscreen}
           makeInteractiveSentence={makeInteractiveSentence}

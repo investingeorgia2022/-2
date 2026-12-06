@@ -548,46 +548,47 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
   const anchorCenterX = anchorLeft + anchorWidth / 2;
   const anchorCenterY = anchorTop + anchorHeight / 2;
 
-  // Base dynamic dimensions (compact floating callout, NEVER full screen unless user clicks Maximize)
+  // Base dynamic dimensions (compact floating callout with generous viewport width & height, NEVER full screen unless user clicks Maximize)
   const baseDynamicWidth = isMobile
-    ? Math.min(vw - 24, Math.max(284, Math.round(vw * 0.86)))
-    : Math.min(440, Math.max(340, Math.round(vw * 0.38)));
+    ? Math.min(vw - 14, Math.max(300, Math.round(vw * 0.94)))
+    : Math.min(460, Math.max(350, Math.round(vw * 0.4)));
 
   const spaceAboveAnchor = Math.max(120, anchorTop - 22);
   const spaceBelowAnchor = Math.max(120, vh - anchorBottom - 22);
   const maxAvailableVerticalSpace = hasValidAnchor
     ? Math.max(spaceAboveAnchor, spaceBelowAnchor)
-    : Math.round(vh * 0.56);
+    : Math.round(vh * 0.6);
 
   const baseDynamicHeight = isMobile
     ? Math.min(
-        Math.max(265, maxAvailableVerticalSpace - 10),
-        Math.min(385, Math.round(vh * 0.47) + Math.round(dynamicContentHeightBoost * 0.4))
+        Math.max(280, maxAvailableVerticalSpace - 8),
+        Math.min(440, Math.round(vh * 0.54) + Math.round(dynamicContentHeightBoost * 0.35))
       )
     : Math.min(
-        Math.max(300, Math.round(vh * 0.54)),
-        360 + dynamicContentHeightBoost
+        Math.max(320, Math.round(vh * 0.58)),
+        390 + dynamicContentHeightBoost
       );
 
   const winWidth = isMaximized
     ? vw
     : isMinimized
       ? Math.min(vw - 20, 320)
-      : Math.max(260, Math.min(vw - 16, baseDynamicWidth + resizeDelta.w));
+      : Math.max(276, Math.min(vw - 12, baseDynamicWidth + resizeDelta.w));
 
   const winHeight = isMaximized
     ? vh
     : isMinimized
       ? 42
-      : Math.max(230, Math.min(vh - 48, baseDynamicHeight + resizeDelta.h));
+      : Math.max(240, Math.min(vh - 48, baseDynamicHeight + resizeDelta.h));
 
   // Determine placement ('left' | 'right' | 'bottom' | 'top') so the Note window sits right beside/near the link and points to it without covering it
   type CalloutPlacement = 'left' | 'right' | 'bottom' | 'top';
   let placement: CalloutPlacement = 'bottom';
-  let baseLeft = Math.max(10, Math.round((vw - winWidth) / 2));
-  let baseTop = Math.max(48, Math.round((vh - winHeight) / 2));
+  let baseLeft = Math.max(8, Math.round((vw - winWidth) / 2));
+  let baseTop = Math.max(44, Math.round((vh - winHeight) / 2));
 
   const pointerGap = 14;
+  const bottomDockGuard = isMobile ? 70 : 14;
 
   if (hasValidAnchor && !isMaximized) {
     if (!isMobile && anchorLeft >= winWidth + pointerGap + 14) {
@@ -610,23 +611,23 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
       // Place BELOW the link, pointing UP (▲) at the link
       placement = 'bottom';
       baseLeft = Math.max(
-        10,
-        Math.min(vw - winWidth - 10, Math.round(anchorCenterX - winWidth / 2))
+        6,
+        Math.min(vw - winWidth - 6, Math.round(anchorCenterX - winWidth / 2))
       );
       baseTop = Math.min(
-        vh - winHeight - 10,
-        Math.max(anchorBottom + pointerGap, 44)
+        vh - winHeight - bottomDockGuard,
+        Math.max(anchorBottom + pointerGap, 42)
       );
     } else {
       // Place ABOVE the link, pointing DOWN (▼) at the link
       placement = 'top';
       baseLeft = Math.max(
-        10,
-        Math.min(vw - winWidth - 10, Math.round(anchorCenterX - winWidth / 2))
+        6,
+        Math.min(vw - winWidth - 6, Math.round(anchorCenterX - winWidth / 2))
       );
       baseTop = Math.max(
         10,
-        Math.min(anchorTop - winHeight - pointerGap, vh - winHeight - 12)
+        Math.min(anchorTop - winHeight - pointerGap, vh - winHeight - bottomDockGuard)
       );
     }
   }
@@ -831,39 +832,40 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                 initY: dragOffset.y,
               };
             }}
-            className={`crystal-window-header px-2.5 py-2 flex items-center justify-between gap-2 select-none shrink-0 ${
+            className={`crystal-window-header px-2.5 py-1.5 flex items-center justify-between gap-1.5 select-none shrink-0 ${
               isMaximized ? '' : 'cursor-move'
             }`}
           >
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <GripHorizontal className="w-3.5 h-3.5 opacity-60 shrink-0" />
-              <span className="crystal-corner-orb w-6 h-6 shrink-0" data-tone="amber">
+              <GripHorizontal className="w-3.5 h-3.5 opacity-55 shrink-0" />
+              <span className="crystal-corner-orb w-5.5 h-5.5 shrink-0" data-tone="amber">
                 <BookOpen className="w-3 h-3" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="text-[11.5px] font-black truncate">
-                    წყარო: {currentTractate.nameKa} {activeDafId}
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-[11px] font-black truncate">
+                    {currentTractate.nameKa} {activeDafId}
                   </span>
                   <span
                     dir="rtl"
-                    className="font-serif text-xs font-black text-amber-700 dark:text-amber-300 shrink-0"
+                    className="font-serif text-[11px] font-black text-amber-700 dark:text-amber-300 shrink-0"
                   >
                     ({currentTractate.nameHe} {dafMarkHe})
                   </span>
                 </div>
                 {resolvedOriginLabelKa && !isMinimized && (
-                  <div className="text-[9.5px] opacity-80 truncate">
-                    ლინკიდან: {resolvedOriginLabelKa}
+                  <div className="text-[9px] opacity-75 truncate leading-tight">
+                    წყარო: {resolvedOriginLabelKa}
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Right Side: 3D Crystal Orb Window Controls (— / □ / ⛶ / ✕) */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            {/* Right Side: Compact Window Controls (— / □ / ✕) */}
+            <div className="flex items-center shrink-0">
               <WindowsWindowControls
-                size="sm"
+                size="xs"
+                showFullScreenButton={false}
                 isDark={isDark}
                 isMinimized={isMinimized}
                 onToggleMinimize={() => setIsMinimized((v) => !v)}
@@ -880,40 +882,41 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
           {/* BODY OF FLOATING SOURCE DAF NOTE WINDOW (Hidden when minimized via `—`) */}
           {!isMinimized && (
             <>
-              {/* SECONDARY NAVIGATION, FOCUS & ZOOM 3D ORB TOOLBAR INSIDE THE NOTE WINDOW */}
-              <div className="px-2 py-1.5 border-b border-amber-500/20 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] shrink-0">
-                {/* Prev / Next Daf Stepper + Re-Focus 3D Orb */}
-                <div className="crystal-selection-trough flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-raw-btn="true"
-                    onClick={handlePrevDafInNote}
-                    className="crystal-corner-orb w-6.5 h-6.5 cursor-pointer"
-                    title="წინა დაფი"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+              {/* SINGLE COMPACT TOP TOOLBAR (Daf stepper, Focus, Classic/Text tabs, Zoom, Open) */}
+              <div className="px-2 py-1 border-b border-amber-500/20 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar text-[10px] shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
+                  <div className="crystal-selection-trough flex items-center gap-0.5 p-0.5 rounded-full">
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      onClick={handlePrevDafInNote}
+                      className="crystal-corner-orb w-5.5 h-5.5 cursor-pointer"
+                      title="წინა დაფი"
+                    >
+                      <ChevronRight className="w-3 h-3" />
+                    </button>
 
-                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-black bg-amber-500/18 border border-amber-400/50 text-amber-900 dark:text-amber-200 whitespace-nowrap">
-                    {activeDafId} ({dafMarkHe})
-                  </span>
+                    <span className="px-1.5 text-[10px] font-black text-amber-900 dark:text-amber-200 whitespace-nowrap tabular-nums">
+                      {activeDafId}
+                    </span>
 
-                  <button
-                    type="button"
-                    data-raw-btn="true"
-                    onClick={handleNextDafInNote}
-                    className="crystal-corner-orb w-6.5 h-6.5 cursor-pointer"
-                    title="შემდეგი დაფი"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      onClick={handleNextDafInNote}
+                      className="crystal-corner-orb w-5.5 h-5.5 cursor-pointer"
+                      title="შემდეგი დაფი"
+                    >
+                      <ChevronLeft className="w-3 h-3" />
+                    </button>
+                  </div>
 
                   <button
                     type="button"
                     data-raw-btn="true"
                     data-tone="amber"
                     onClick={() => setDeepLinkSeq((s) => s + 1)}
-                    className="crystal-action-orb h-6.5 px-2.5 text-[10.5px] font-black cursor-pointer"
+                    className="crystal-action-orb h-6 px-2 text-[10px] font-black cursor-pointer shrink-0"
                     title="ზუსტად ციტირებულ მონაკვეთზე ფოკუსირება"
                   >
                     <Crosshair className="w-3 h-3" />
@@ -921,40 +924,70 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                   </button>
                 </div>
 
-                {/* Zoom & Optional Open in Main View 3D Orb Controls */}
-                <div className="crystal-selection-trough flex items-center gap-1">
+                {/* Integrated Classic/Text switcher (no longer floats over the Vilna Daf scan) */}
+                <div
+                  role="tablist"
+                  aria-label="წყაროს ჩვენების რეჟიმი"
+                  className="crystal-selection-trough inline-flex items-center gap-0.5 p-0.5 rounded-full text-[10px] font-extrabold shrink-0"
+                >
+                  {([
+                    ['classic', 'დაფი'],
+                    ['text', 'ტექსტი'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      data-raw-btn="true"
+                      data-tone={viewTab === key ? 'amber' : undefined}
+                      role="tab"
+                      aria-selected={viewTab === key}
+                      onClick={() => setViewTab(key)}
+                      className={`rounded-full px-2 py-0.5 font-black transition-all cursor-pointer ${
+                        viewTab === key
+                          ? 'crystal-action-orb'
+                          : isDark
+                            ? 'text-sky-100/80 hover:text-white'
+                            : 'text-sky-950/80 hover:text-sky-950'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
                   {loadingLiveSource && (
-                    <span className="inline-flex items-center gap-1 text-[9.5px] text-amber-600 dark:text-amber-300 font-bold mr-0.5">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    </span>
+                    <Loader2 className="w-3 h-3 animate-spin text-amber-500 shrink-0" />
                   )}
-                  <button
-                    type="button"
-                    data-raw-btn="true"
-                    onClick={() => setNoteZoom((z) => Math.max(80, z - 15))}
-                    className="crystal-corner-orb w-6.5 h-6.5 cursor-pointer"
-                    title="დაპატარავება"
-                  >
-                    <ZoomOut className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    data-raw-btn="true"
-                    onClick={() => setNoteZoom(100)}
-                    className="crystal-action-orb h-6.5 px-2 text-[9.5px] font-black cursor-pointer tabular-nums"
-                    title="საწყისი ზომა (100%)"
-                  >
-                    {noteZoom}%
-                  </button>
-                  <button
-                    type="button"
-                    data-raw-btn="true"
-                    onClick={() => setNoteZoom((z) => Math.min(220, z + 15))}
-                    className="crystal-corner-orb w-6.5 h-6.5 cursor-pointer"
-                    title="გადიდება"
-                  >
-                    <ZoomIn className="w-3 h-3" />
-                  </button>
+                  <div className="crystal-selection-trough flex items-center gap-0.5 p-0.5 rounded-full">
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      onClick={() => setNoteZoom((z) => Math.max(80, z - 15))}
+                      className="crystal-corner-orb w-5.5 h-5.5 cursor-pointer"
+                      title="დაპატარავება"
+                    >
+                      <ZoomOut className="w-2.5 h-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      onClick={() => setNoteZoom(100)}
+                      className="px-1.5 text-[9.5px] font-black cursor-pointer tabular-nums"
+                      title="საწყისი ზომა (100%)"
+                    >
+                      {noteZoom}%
+                    </button>
+                    <button
+                      type="button"
+                      data-raw-btn="true"
+                      onClick={() => setNoteZoom((z) => Math.min(220, z + 15))}
+                      className="crystal-corner-orb w-5.5 h-5.5 cursor-pointer"
+                      title="გადიდება"
+                    >
+                      <ZoomIn className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
 
                   {effectiveOpenInMainTalmud && (
                     <button
@@ -966,7 +999,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                         onClose();
                       }}
                       title="ამ დაფის მთავარ ეკრანზე გახსნა"
-                      className="crystal-action-orb h-6.5 px-2 text-[10px] font-black cursor-pointer"
+                      className="crystal-action-orb h-6 px-2 text-[10px] font-black cursor-pointer shrink-0"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span className="hidden sm:inline">მთავარში</span>
@@ -975,7 +1008,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                 </div>
               </div>
 
-              {/* EMBEDDED INTERACTIVE VILNA DAF VIEWPORT (Auto-scrolls directly to the cited segment) */}
+              {/* EMBEDDED INTERACTIVE VILNA DAF VIEWPORT (Maximum space, unobstructed scan) */}
               <div
                 ref={noteViewportRef}
                 data-source-note-scroll-viewport="true"
@@ -1010,7 +1043,7 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                   pinchRef.current = null;
                 }}
                 style={{ overscrollBehavior: 'contain' }}
-                className="flex-1 min-h-0 overflow-auto overscroll-contain p-1.5 bg-sky-50/70 dark:bg-[#0A172B]"
+                className="flex-1 min-h-0 overflow-auto overscroll-contain p-1 sm:p-1.5 bg-sky-50/70 dark:bg-[#0A172B]"
               >
                 <div
                   style={{
@@ -1020,36 +1053,6 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
                   }}
                   className="mx-auto"
                 >
-                  <div className="sticky top-0 z-30 mb-1.5 flex justify-center">
-                    <div
-                      role="tablist"
-                      className="crystal-selection-trough inline-flex gap-1 text-[11px] font-bold backdrop-blur-md"
-                    >
-                      {([
-                        ['classic', 'კლასიკური დაფი'],
-                        ['text', 'ტექსტი'],
-                      ] as const).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          data-raw-btn="true"
-                          data-tone={viewTab === key ? 'amber' : undefined}
-                          role="tab"
-                          aria-selected={viewTab === key}
-                          onClick={() => setViewTab(key)}
-                          className={`rounded-full px-3 py-1 text-[11px] font-black transition-all cursor-pointer ${
-                            viewTab === key
-                              ? 'crystal-action-orb'
-                              : isDark
-                                ? 'text-sky-100/80 hover:text-white'
-                                : 'text-sky-950/80 hover:text-sky-950'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                   {viewTab === 'text' ? (
                     <CitedDafTextView
                       dafData={citedDafData}
@@ -1102,19 +1105,20 @@ export const FloatingSourceDafNoteWindow: React.FC<FloatingSourceDafNoteWindowPr
 
               {/* BOTTOM FOCUSED SEGMENT SUMMARY & GEORGIAN TRANSLATION STRIP */}
               {primarySentence && (
-                <div className="crystal-window-header px-2.5 py-2 border-t border-amber-500/25 text-xs shrink-0 max-h-[88px] overflow-y-auto">
+                <div className="crystal-window-header px-2.5 py-1.5 border-t border-amber-500/20 text-xs shrink-0 max-h-[76px] overflow-y-auto">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className="font-extrabold text-[10.5px] text-amber-700 dark:text-amber-300 truncate">
-                      🎯 ფოკუსირებული მონაკვეთი ({currentTractate.nameKa} {activeDafId}):
+                    <span className="inline-flex items-center gap-1 font-extrabold text-[10px] text-amber-700 dark:text-amber-300 shrink-0">
+                      <Crosshair className="w-3 h-3" />
+                      <span>ფოკუსი · {activeDafId}</span>
                     </span>
                     <span
                       dir="rtl"
-                      className="font-serif font-bold text-[11px] text-amber-800 dark:text-amber-200 truncate max-w-[55%]"
+                      className="font-serif font-bold text-[11px] text-amber-800 dark:text-amber-200 truncate min-w-0"
                     >
                       {focusedSegmentInfo?.lineTextHe || activeCiteHe}
                     </span>
                   </div>
-                  <p className="text-[11px] leading-snug font-medium">
+                  <p className="text-[11px] leading-snug font-medium opacity-95">
                     {primarySentence.translationKa}
                   </p>
                 </div>

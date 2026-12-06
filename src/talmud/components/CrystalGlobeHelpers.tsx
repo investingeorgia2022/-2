@@ -22,6 +22,15 @@ export interface CrystalShortcutOrbItem {
 
 export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
   {
+    id: 'sefaria-ka',
+    realmId: 'sefaria-ka',
+    badgeHe: 'ספריא',
+    mainKa: 'სეფარია',
+    subKa: 'ქართული ბიბლიოთეკა',
+    accentColor: '#0EA5E9',
+    categoryKa: 'სრული ბიბლიოთეკა',
+  },
+  {
     id: 'torah',
     realmId: 'torah',
     bookEn: 'Genesis',
@@ -224,7 +233,7 @@ export const ALL_CRYSTAL_SHORTCUT_ORBS: CrystalShortcutOrbItem[] = [
   },
 ];
 
-export const DEFAULT_ACTIVE_ORB_IDS: string[] = ALL_CRYSTAL_SHORTCUT_ORBS.slice(0, 11).map(
+export const DEFAULT_ACTIVE_ORB_IDS: string[] = ALL_CRYSTAL_SHORTCUT_ORBS.slice(0, 12).map(
   (o) => o.id
 );
 
